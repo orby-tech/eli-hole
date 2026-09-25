@@ -164,12 +164,13 @@ defmodule EliHole.DNS.DoTServer do
     end
   end
 
-  # Display string (`"ip:port"`) plus the bare IP key used for rate limiting.
+  # Client display string plus the rate-limit key — both the bare IP (the source
+  # port is ephemeral and would split one client into many stats keys).
   defp peer_info(socket) do
     case :ssl.peername(socket) do
-      {:ok, {ip, port}} ->
+      {:ok, {ip, _port}} ->
         ip_str = to_string(:inet.ntoa(ip))
-        {"#{ip_str}:#{port}", ip_str}
+        {ip_str, ip_str}
 
       _ ->
         {"dot", nil}

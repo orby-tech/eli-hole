@@ -98,6 +98,24 @@ defmodule EliHole.DNS.QueryHistoryTest do
       assert counts[{"2026-05-30", :status, :ok}] == 1
       refute Map.has_key?(counts, {"2026-05-29", :status, :ok})
     end
+
+    test "folds legacy ip:port clients into their bare IP" do
+      d = ~U[2026-05-30 12:00:00Z]
+
+      QueryHistory.insert_many([
+        entry(client: "10.0.0.1:53001", queried_at: d),
+        entry(client: "10.0.0.1:53002", queried_at: d),
+        entry(client: "10.0.0.1", queried_at: d),
+        entry(client: "fe80::1", queried_at: d)
+      ])
+
+      clients =
+        for {{_, :client, c}, n} <- QueryHistory.daily_counts(~D[2026-05-30], ~D[2026-05-30]),
+            into: %{},
+            do: {c, n}
+
+      assert clients == %{"10.0.0.1" => 3, "fe80::1" => 1}
+    end
   end
 
   describe "series_counts/1" do

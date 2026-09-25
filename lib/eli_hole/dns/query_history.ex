@@ -93,11 +93,22 @@ defmodule EliHole.DNS.QueryHistory do
       |> Repo.all()
       |> Enum.map(fn {d, dom, n} -> {{iso(d), :domain, dom}, n} end)
 
+    # Rows logged before the client became a bare IP carry "a.b.c.d:port" with
+    # an ephemeral port — fold them into their IP here, or every such row is its
+    # own group and rehydration loads one ETS key per historical query.
     client =
       base
       |> where([q], not is_nil(q.client))
-      |> group_by([q], [fragment("(?)::date", q.queried_at), q.client])
-      |> select([q], {fragment("(?)::date", q.queried_at), q.client, count(q.id)})
+      |> group_by([q], [
+        fragment("(?)::date", q.queried_at),
+        fragment("regexp_replace(?, '^(\\d+\\.\\d+\\.\\d+\\.\\d+):\\d+$', '\\1')", q.client)
+      ])
+      |> select(
+        [q],
+        {fragment("(?)::date", q.queried_at),
+         fragment("regexp_replace(?, '^(\\d+\\.\\d+\\.\\d+\\.\\d+):\\d+$', '\\1')", q.client),
+         count(q.id)}
+      )
       |> Repo.all()
       |> Enum.map(fn {d, c, n} -> {{iso(d), :client, c}, n} end)
 

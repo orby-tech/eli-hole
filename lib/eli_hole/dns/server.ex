@@ -27,9 +27,10 @@ defmodule EliHole.DNS.Server do
   @impl true
   def handle_info({:udp, socket, client_ip, client_port, packet}, state) do
     Task.start(fn ->
+      # Log the bare IP: the UDP source port is ephemeral (new per query), so
+      # keeping it made every query a distinct client key in the stats.
       ip = to_string(:inet.ntoa(client_ip))
-      client = "#{ip}:#{client_port}"
-      response = Handler.process(packet, client, :udp, ip)
+      response = Handler.process(packet, ip, :udp, ip)
       :gen_udp.send(socket, client_ip, client_port, response)
     end)
 

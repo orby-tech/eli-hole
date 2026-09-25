@@ -430,17 +430,12 @@ defmodule EliHole.DNS.QueryLog do
 
   defp bucket_start(unix), do: div(unix, @bucket_seconds) * @bucket_seconds
 
+  # Runs on every logged query: the ring is an :ordered_set keyed by monotonic
+  # time, so the oldest entry is `:ets.first/1` — no full copy + sort needed.
   defp prune_recent do
-    size = :ets.info(@recent_table, :size)
-
-    if size > @max_recent do
-      to_delete = size - @max_recent
-
-      @recent_table
-      |> :ets.tab2list()
-      |> Enum.sort_by(fn {ts, _} -> ts end, :asc)
-      |> Enum.take(to_delete)
-      |> Enum.each(fn {ts, _} -> :ets.delete(@recent_table, ts) end)
+    if :ets.info(@recent_table, :size) > @max_recent do
+      :ets.delete(@recent_table, :ets.first(@recent_table))
+      prune_recent()
     end
   end
 

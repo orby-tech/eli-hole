@@ -29,6 +29,11 @@ defmodule EliHole.DNS.Blocklist do
 
   @page_size 50
 
+  # A full reload reads every enabled entry (hundreds of thousands with adlists).
+  # On a small, swapping replica that outlasts the default 5s call timeout, and a
+  # timed-out caller (ClusterSync's import) crashes and retries — another reload.
+  @reload_timeout :timer.seconds(60)
+
   @doc "List blocklist entries with pagination."
   def list_entries(opts \\ []) do
     page = Keyword.get(opts, :page, 1)
@@ -160,7 +165,7 @@ defmodule EliHole.DNS.Blocklist do
 
   @doc "Flush and reload the ETS cache from DB."
   def flush_cache do
-    GenServer.call(__MODULE__, :flush_cache)
+    GenServer.call(__MODULE__, :flush_cache, @reload_timeout)
   end
 
   @doc "Return blocklist stats."
@@ -251,7 +256,7 @@ defmodule EliHole.DNS.Blocklist do
   end
 
   defp reload_cache do
-    GenServer.call(__MODULE__, :flush_cache)
+    GenServer.call(__MODULE__, :flush_cache, @reload_timeout)
   end
 
   # --- GenServer callbacks ---
@@ -269,53 +274,53 @@ defmodule EliHole.DNS.Blocklist do
   @impl true
   def handle_info(:load_from_db, state) do
     load_entries_to_ets()
+    :erlang.garbage_collect()
     {:noreply, state}
   end
 
   @impl true
   def handle_call(:flush_cache, _from, state) do
     load_entries_to_ets()
+    # The entry list is garbage now that it sits in ETS; shrink the heap back.
+    :erlang.garbage_collect()
     {:reply, :ok, state}
   end
 
+  # Select just {type, domain}: loading full BlocklistEntry structs for ~230k
+  # rows ballooned this process's heap to ~250MB, which it then kept.
   defp load_entries_to_ets do
     entries =
       BlocklistEntry
       |> where(enabled: true)
+      |> select([e], {e.type, e.domain})
       |> Repo.all()
+
+    {exact, wildcard, regex_patterns} =
+      Enum.reduce(entries, {[], [], []}, fn
+        {"exact", domain}, {ex, wc, re} ->
+          {[{domain, true} | ex], wc, re}
+
+        {"wildcard", "*." <> parent}, {ex, wc, re} ->
+          {ex, [{parent, true} | wc], re}
+
+        {"wildcard", domain}, {ex, wc, re} ->
+          {[{domain, true} | ex], wc, re}
+
+        {"regex", pattern}, {ex, wc, re} ->
+          case Regex.compile(pattern) do
+            {:ok, regex} -> {ex, wc, [regex | re]}
+            {:error, _} -> {ex, wc, re}
+          end
+
+        _, acc ->
+          acc
+      end)
 
     :ets.delete_all_objects(@exact_table)
     :ets.delete_all_objects(@wildcard_table)
     :ets.delete_all_objects(@regex_table)
-
-    regex_patterns =
-      Enum.reduce(entries, [], fn entry, regexes ->
-        case entry.type do
-          "exact" ->
-            :ets.insert(@exact_table, {entry.domain, true})
-            regexes
-
-          "wildcard" ->
-            if String.starts_with?(entry.domain, "*.") do
-              parent = String.slice(entry.domain, 2, String.length(entry.domain))
-              :ets.insert(@wildcard_table, {parent, true})
-            else
-              :ets.insert(@exact_table, {entry.domain, true})
-            end
-
-            regexes
-
-          "regex" ->
-            case Regex.compile(entry.domain) do
-              {:ok, regex} -> [regex | regexes]
-              {:error, _} -> regexes
-            end
-
-          _ ->
-            regexes
-        end
-      end)
-
+    :ets.insert(@exact_table, exact)
+    :ets.insert(@wildcard_table, wildcard)
     :ets.insert(@regex_table, {:patterns, regex_patterns})
 
     Logger.info(
