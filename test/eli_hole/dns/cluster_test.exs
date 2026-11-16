@@ -320,16 +320,20 @@ defmodule EliHole.DNS.ClusterTest do
       assert exported.cache_ttl == 4242
     end
 
-    # NOTE: import_config/1 (and therefore receive_config + register_with_master's
-    # success path) cannot be exercised under the Ecto SQL sandbox. It wraps the
-    # imports in Repo.transaction/1 and, inside that transaction, synchronously
-    # calls Blocklist.flush_cache/Whitelist.flush_cache/LocalDNS.flush_cache —
-    # each a GenServer.call to a singleton process that issues its own Repo query.
-    # In the sandbox there is a single shared connection held by the open
-    # transaction, so the cross-process query deadlocks (DBConnection queue
-    # timeout). This is structural to the application code and unfixable from the
-    # test without editing lib/. The pure decode helpers are covered indirectly
-    # via export above; the not-configured / error branches are covered below.
+    test "import keeps adlist ids stable across pushes and drops removed lists" do
+      list = %{"address" => "https://example.com/keep.txt", "enabled" => true}
+      gone = %{"address" => "https://example.com/gone.txt", "enabled" => true}
+
+      Cluster.import_config(%{"adlists" => [list, gone]})
+      id = Repo.get_by!(EliHole.DNS.Adlist, address: list["address"]).id
+
+      Cluster.import_config(%{"adlists" => [Map.put(list, "enabled", false)]})
+
+      kept = Repo.get_by!(EliHole.DNS.Adlist, address: list["address"])
+      assert kept.id == id
+      refute kept.enabled
+      refute Repo.get_by(EliHole.DNS.Adlist, address: gone["address"])
+    end
   end
 
   describe "push_config_to_node/1 (real Req path)" do

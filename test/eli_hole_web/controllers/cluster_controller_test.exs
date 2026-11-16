@@ -1,7 +1,8 @@
 defmodule EliHoleWeb.ClusterControllerTest do
   use EliHoleWeb.ConnCase, async: false
 
-  alias EliHole.DNS.{Cluster, ClusterManager}
+  alias EliHole.DNS.{Cluster, ClusterManager, Whitelist, WhitelistEntry}
+  alias EliHole.Repo
 
   @api_key "test-cluster-key"
 
@@ -183,11 +184,36 @@ defmodule EliHoleWeb.ClusterControllerTest do
       assert json_response(conn, 401)
     end
 
-    # NOTE: the slave success path calls Cluster.import_config/1, which deadlocks
-    # under the Ecto SQL sandbox (Repo.transaction wrapping a synchronous
-    # GenServer.call to Blocklist/Whitelist/LocalDNS that issues its own query on
-    # the single shared sandbox connection). It is covered structurally by the
-    # 403 guard above and the export-side assertions in cluster_test.exs.
+    test "slave imports pushed whitelist and serves it from the cache", %{conn: conn} do
+      prev_role = Application.fetch_env(:eli_hole, :cluster_role)
+      Application.put_env(:eli_hole, :cluster_role, :slave)
+
+      on_exit(fn ->
+        case prev_role do
+          {:ok, v} -> Application.put_env(:eli_hole, :cluster_role, v)
+          :error -> Application.delete_env(:eli_hole, :cluster_role)
+        end
+      end)
+
+      conn =
+        post(auth_conn(conn), ~p"/api/cluster/config", %{
+          "adlists" => [],
+          "blocklist_entries" => [],
+          "whitelist_entries" => [%{"domain" => "pushed-allow.example", "type" => "exact"}],
+          "local_dns" => []
+        })
+
+      try do
+        assert json_response(conn, 200) == %{"status" => "ok"}
+        assert Repo.get_by(WhitelistEntry, domain: "pushed-allow.example")
+        assert Whitelist.allowed?("pushed-allow.example")
+      after
+        # Leave the shared ETS cache matching the sandbox-rolled-back DB. Not in
+        # on_exit: the sandbox connection is gone by then.
+        Repo.delete_all(WhitelistEntry)
+        Whitelist.flush_cache()
+      end
+    end
   end
 
   describe "GET /api/cluster/config (get_config)" do

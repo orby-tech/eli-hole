@@ -88,6 +88,9 @@ defmodule EliHole.DNS.Gravity do
     adlists = Adlists.list_enabled()
 
     if adlists == [] do
+      # Nothing to download, so nothing can fail: drop rows of removed lists.
+      delete_orphaned_entries()
+      Blocklist.flush_cache()
       broadcast_status(:idle)
       %{state | updating: false, last_result: %{total: 0, lists: 0}}
     else
@@ -108,6 +111,14 @@ defmodule EliHole.DNS.Gravity do
           {:ok, count}, acc -> acc + count
           _, acc -> acc
         end)
+
+      # Only after a clean run: an orphan may be the sole holder of a domain that
+      # a failed download would otherwise have reclaimed.
+      if Enum.all?(results, &match?({:ok, _}, &1)) do
+        delete_orphaned_entries()
+      else
+        Logger.warning("Gravity: orphan cleanup skipped, not every adlist downloaded")
+      end
 
       Blocklist.flush_cache()
 
@@ -145,6 +156,9 @@ defmodule EliHole.DNS.Gravity do
           end)
           |> Enum.map(&String.downcase/1)
           |> Enum.uniq()
+          # Reclaim takes row locks; a global order keeps concurrent list imports
+          # from deadlocking on shared domains.
+          |> Enum.sort()
 
         entries =
           Enum.map(domains, fn domain ->
@@ -159,13 +173,21 @@ defmodule EliHole.DNS.Gravity do
             }
           end)
 
+        # A domain already held by another gravity source (another list, or an
+        # orphan left by a deleted adlist) moves to this list so it gets cleaned
+        # up with it. Manual and cluster-synced entries are left untouched.
+        reclaim =
+          from e in BlocklistEntry,
+            where: like(e.source, "gravity:%") and e.source != ^source,
+            update: [set: [source: ^source, updated_at: ^now]]
+
         count =
           entries
           |> Enum.chunk_every(5000)
           |> Enum.reduce(0, fn chunk, acc ->
             {c, _} =
               Repo.insert_all(BlocklistEntry, chunk,
-                on_conflict: :nothing,
+                on_conflict: reclaim,
                 conflict_target: [:domain, :type]
               )
 
@@ -173,7 +195,7 @@ defmodule EliHole.DNS.Gravity do
           end)
 
         Adlists.update_stats(adlist, length(domains))
-        Logger.info("Gravity: #{count} new domains from #{adlist.address}")
+        Logger.info("Gravity: #{count} domains imported or reclaimed from #{adlist.address}")
         {:ok, count}
 
       {:ok, %{status: status}} ->
@@ -184,6 +206,20 @@ defmodule EliHole.DNS.Gravity do
         Logger.warning("Gravity: #{inspect(reason)} from #{adlist.address}")
         {:error, inspect(reason)}
     end
+  end
+
+  # Rows whose "gravity:<id>" no longer matches any adlist (the list was removed,
+  # or a slave re-created it under a new id) would otherwise block forever.
+  defp delete_orphaned_entries do
+    sources = Enum.map(Adlists.list_all(), &"gravity:#{&1.id}")
+
+    {deleted, _} =
+      Repo.delete_all(
+        from e in BlocklistEntry,
+          where: like(e.source, "gravity:%") and e.source not in ^sources
+      )
+
+    if deleted > 0, do: Logger.info("Gravity: removed #{deleted} orphaned entries")
   end
 
   defp broadcast_status(status) do

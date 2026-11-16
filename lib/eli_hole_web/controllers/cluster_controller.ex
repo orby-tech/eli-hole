@@ -38,12 +38,28 @@ defmodule EliHoleWeb.ClusterController do
   def receive_config(conn, params) do
     if Cluster.slave?() do
       config =
-        Map.take(params, ["adlists", "blocklist_entries", "local_dns", "upstreams", "cache_ttl"])
+        Map.take(params, [
+          "adlists",
+          "blocklist_entries",
+          "whitelist_entries",
+          "local_dns",
+          "upstreams",
+          "cache_ttl"
+        ])
 
-      Cluster.import_config(config)
-      Gravity.update_now()
-      Logger.info("Config received from master, gravity sync triggered")
-      json(conn, %{status: "ok"})
+      case Cluster.import_config(config) do
+        :ok ->
+          Gravity.update_now()
+          Logger.info("Config received from master, gravity sync triggered")
+          json(conn, %{status: "ok"})
+
+        {:error, reason} ->
+          Logger.error("Config import from master failed: #{inspect(reason)}")
+
+          conn
+          |> put_status(500)
+          |> json(%{error: "config import failed"})
+      end
     else
       conn
       |> put_status(403)

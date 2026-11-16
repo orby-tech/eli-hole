@@ -229,6 +229,66 @@ defmodule EliHole.DNS.GravityTest do
     end
   end
 
+  describe "update_sync/0 — orphaned gravity entries" do
+    defp seed_entry(domain, source) do
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      Repo.insert_all(BlocklistEntry, [
+        %{
+          domain: domain,
+          type: "exact",
+          source: source,
+          enabled: true,
+          inserted_at: now,
+          updated_at: now
+        }
+      ])
+    end
+
+    defp source_of(domain), do: Repo.get_by!(BlocklistEntry, domain: domain).source
+
+    test "reclaims domains held by a stale source and drops the rest" do
+      {:ok, adlist} = Adlists.create(%{address: url(current_port(), "/orphan")})
+      route("/orphan", 200, "0.0.0.0 still-listed.example.com\n")
+
+      seed_entry("still-listed.example.com", "gravity:999999")
+      seed_entry("dropped.example.com", "gravity:999999")
+      seed_entry("manual.example.com", "manual")
+
+      assert {:ok, _} = Gravity.update_sync()
+
+      assert source_of("still-listed.example.com") == "gravity:#{adlist.id}"
+      refute Repo.get_by(BlocklistEntry, domain: "dropped.example.com")
+      assert source_of("manual.example.com") == "manual"
+      refute Blocklist.blocked?("dropped.example.com")
+    end
+
+    test "drops orphans when no adlist is enabled, keeping disabled lists' rows" do
+      {:ok, off} = Adlists.create(%{address: url(current_port(), "/off"), enabled: false})
+
+      seed_entry("disabled-list.example.com", "gravity:#{off.id}")
+      seed_entry("orphan.example.com", "gravity:999999")
+
+      assert {:ok, %{total: 0, lists: 0}} = Gravity.update_sync()
+
+      assert source_of("disabled-list.example.com") == "gravity:#{off.id}"
+      refute Repo.get_by(BlocklistEntry, domain: "orphan.example.com")
+    end
+
+    test "keeps orphans when any list fails to download" do
+      {:ok, _} = Adlists.create(%{address: url(current_port(), "/ok")})
+      {:ok, _} = Adlists.create(%{address: url(current_port(), "/down")})
+      route("/ok", 200, "0.0.0.0 ok.example.com\n")
+      route("/down", 404, "")
+
+      seed_entry("orphan.example.com", "gravity:999999")
+
+      assert {:ok, _} = Gravity.update_sync()
+
+      assert source_of("orphan.example.com") == "gravity:999999"
+    end
+  end
+
   describe "update_now/0 (async cast)" do
     test "imports domains and broadcasts :gravity_updated" do
       {:ok, adlist} = Adlists.create(%{address: url(current_port(), "/cast")})

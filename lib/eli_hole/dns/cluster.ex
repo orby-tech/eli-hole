@@ -139,23 +139,41 @@ defmodule EliHole.DNS.Cluster do
   end
 
   def import_config(config) when is_map(config) do
-    Repo.transaction(fn ->
-      import_adlists(config["adlists"] || [])
-      import_blocklist_entries(config["blocklist_entries"] || [])
-      import_whitelist_entries(config["whitelist_entries"] || [])
-      import_local_dns(config["local_dns"] || [])
-    end)
+    result =
+      Repo.transaction(fn ->
+        import_adlists(config["adlists"] || [])
+        import_blocklist_entries(config["blocklist_entries"] || [])
+        import_whitelist_entries(config["whitelist_entries"] || [])
+        import_local_dns(config["local_dns"] || [])
+      end)
 
-    import_upstreams(config["upstreams"] || [])
-    import_cache_ttl(config["cache_ttl"])
+    # Caches are reloaded only after commit: the cache GenServers read through
+    # their own pool connections and would otherwise see the pre-import state.
+    # Do NOT move these back inside the transaction — the sandboxed tests share
+    # one connection and cannot catch that regression.
+    Blocklist.flush_cache()
+    Whitelist.flush_cache()
+    LocalDNS.flush_cache()
 
-    :ok
+    case result do
+      {:ok, _} ->
+        import_upstreams(config["upstreams"] || [])
+        import_cache_ttl(config["cache_ttl"])
+        :ok
+
+      {:error, _} = error ->
+        error
+    end
   end
 
   defp import_adlists(adlists) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
-    Repo.delete_all(Adlist)
+    # Upsert by address instead of delete+insert: gravity rows are keyed by
+    # "gravity:<adlist id>", so a fresh id on every push orphans all of them.
+    adlists = Enum.uniq_by(adlists, & &1["address"])
+    addresses = Enum.map(adlists, & &1["address"])
+    Repo.delete_all(from a in Adlist, where: a.address not in ^addresses)
 
     entries =
       Enum.map(adlists, fn a ->
@@ -170,7 +188,10 @@ defmodule EliHole.DNS.Cluster do
       end)
 
     if entries != [] do
-      Repo.insert_all(Adlist, entries, on_conflict: :nothing, conflict_target: [:address])
+      Repo.insert_all(Adlist, entries,
+        on_conflict: {:replace, [:enabled, :comment, :updated_at]},
+        conflict_target: [:address]
+      )
     end
   end
 
@@ -200,8 +221,6 @@ defmodule EliHole.DNS.Cluster do
         conflict_target: [:domain, :type]
       )
     end)
-
-    Blocklist.flush_cache()
   end
 
   defp import_whitelist_entries(entries) do
@@ -230,8 +249,6 @@ defmodule EliHole.DNS.Cluster do
         conflict_target: [:domain, :type]
       )
     end)
-
-    Whitelist.flush_cache()
   end
 
   defp import_local_dns(records) do
@@ -258,8 +275,6 @@ defmodule EliHole.DNS.Cluster do
         conflict_target: [:domain, :record_type]
       )
     end
-
-    LocalDNS.flush_cache()
   end
 
   defp import_upstreams(upstreams) when is_list(upstreams) do
@@ -380,9 +395,10 @@ defmodule EliHole.DNS.Cluster do
              receive_timeout: 8_000
            ) do
         {:ok, %{status: 200, body: %{"config" => config}}} ->
-          import_config(config)
-          Logger.info("Registered with master, config applied")
-          :ok
+          with :ok <- import_config(config) do
+            Logger.info("Registered with master, config applied")
+            :ok
+          end
 
         {:ok, %{status: status}} ->
           Logger.warning("Registration failed: HTTP #{status}")
