@@ -39,6 +39,7 @@ config :eli_hole,
   admin_password: System.get_env("ADMIN_PASSWORD"),
   cluster_role: cluster_role,
   cluster_api_key: System.get_env("CLUSTER_API_KEY"),
+  mcp_api_key: System.get_env("MCP_API_KEY"),
   cluster_master_url: System.get_env("CLUSTER_MASTER_URL"),
   cluster_instance_name:
     System.get_env("INSTANCE_NAME") || "node-#{System.get_env("HOSTNAME") || "unknown"}",

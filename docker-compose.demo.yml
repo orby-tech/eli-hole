@@ -32,6 +32,7 @@ x-app-common: &app-common
     ADMIN_USERNAME: admin
     ADMIN_PASSWORD: administrator
     CLUSTER_API_KEY: demo-cluster-secret-key
+    MCP_API_KEY: ${MCP_API_KEY:-demo-mcp-key} # demo only — override if ports are exposed
   depends_on:
     db:
       condition: service_healthy

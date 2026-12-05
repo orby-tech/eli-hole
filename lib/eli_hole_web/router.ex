@@ -22,6 +22,10 @@ defmodule EliHoleWeb.Router do
     plug :accepts, ["json"]
   end
 
+  pipeline :mcp do
+    plug EliHoleWeb.Plugs.MCPAuth
+  end
+
   pipeline :cluster_auth do
     plug :accepts, ["json"]
     plug EliHoleWeb.Plugs.ClusterAuth
@@ -70,6 +74,15 @@ defmodule EliHoleWeb.Router do
     post "/stats", ClusterController, :receive_stats
     post "/config", ClusterController, :receive_config
     get "/config", ClusterController, :get_config
+  end
+
+  # Model Context Protocol (Streamable HTTP) for cluster management.
+  scope "/mcp", EliHoleWeb do
+    pipe_through :mcp
+
+    post "/", MCPController, :handle
+    get "/", MCPController, :no_sse_stream
+    delete "/", MCPController, :no_session
   end
 
   scope "/api", EliHoleWeb do

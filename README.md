@@ -64,6 +64,7 @@ DNS sinkhole built with Elixir and Phoenix. Like Pi-hole, but in Elixir.
 - Slaves run gravity independently with synced adlist URLs
 - Admin UI at `/admin/cluster` — add/remove nodes, view status, trigger manual push
 - API key auth via `X-Cluster-Key` header
+- MCP server at `POST /mcp` (Bearer `MCP_API_KEY`) — manage nodes, push config, block/allow domains cluster-wide from Claude Code or any MCP client
 - Roles: `standalone` (default), `master`, `slave` — set via `INSTANCE_ROLE` env var
 
 ### Teleporter (Import/Export)
@@ -164,6 +165,7 @@ make dev.validate.encrypted            # smoke-test DoH (GET/POST) + DoT against
 | `CLUSTER_MASTER_URL` | (none)                  | Master URL (slave only), e.g. `http://master:4000`         |
 | `INSTANCE_NAME`      | auto                    | Node name for cluster identification                       |
 | `INSTANCE_URL`       | (none)                  | This instance's URL reachable by master (slave only)       |
+| `MCP_API_KEY`        | (none)                  | Bearer token for the `/mcp` endpoint — MCP off until set   |
 
 ## Architecture
 
@@ -312,6 +314,24 @@ slave log line `Registered with master successfully` and `/admin/cluster` on the
 
 > **Gotcha:** a `.env` without a trailing newline glues an appended variable onto the last
 > line. End the file with a newline before appending (`sed -i -e '$a\' .env`).
+
+### MCP: managing the cluster from an AI agent
+
+The master exposes a [Model Context Protocol](https://modelcontextprotocol.io) server at
+`POST /mcp` (Streamable HTTP, JSON responses, stateless). Set `MCP_API_KEY` in the master's
+`.env` (separate from `CLUSTER_API_KEY` — every slave knows that one) and register it:
+
+```bash
+scripts/mcp-register.sh http://<master-host>:4410 <MCP_API_KEY>
+# = claude mcp add --transport http eli-hole http://<master-host>:4410/mcp \
+#     --header "Authorization: Bearer <MCP_API_KEY>"
+```
+
+Tools: `cluster_status`, `list_nodes`, `get_node_stats`, `add_node`, `update_node`,
+`remove_node`, `push_config`, `get_config`, `block_domain` / `unblock_domain`,
+`allow_domain` / `disallow_domain`, `gravity_update`. Block/allow edits on the master replicate to
+every slave through the normal debounced push. Node tools require a master; config edits are
+refused on a slave (the master would overwrite them).
 
 ### Cluster Demo (Master + 2 Slaves)
 
