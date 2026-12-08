@@ -1,6 +1,10 @@
 defmodule EliHoleWeb.SettingsLive do
   use EliHoleWeb, :live_view
 
+  # Replicated config is read-only on a cluster slave (writes go to the master).
+  on_mount {EliHoleWeb.SlaveReadOnly,
+            ~w(set_ttl toggle_preset add_upstream remove_upstream import_teleporter)}
+
   alias EliHole.DNS.{
     Blocklist,
     Cache,
@@ -240,7 +244,12 @@ defmodule EliHoleWeb.SettingsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} active_nav={@active_nav}>
+    <Layouts.app
+      flash={@flash}
+      active_nav={@active_nav}
+      read_only={@read_only}
+      master_url={@master_url}
+    >
       <div class="space-y-6">
         <h1 class="text-2xl font-bold">Settings</h1>
 
@@ -311,6 +320,7 @@ defmodule EliHoleWeb.SettingsLive do
             <button
               :for={{name, _servers} <- @presets}
               phx-click="toggle_preset"
+              disabled={@read_only}
               phx-value-preset={name}
               class={[
                 "btn btn-sm",
@@ -331,6 +341,7 @@ defmodule EliHoleWeb.SettingsLive do
               <span :if={p.name} class="text-xs opacity-50">{p.name}</span>
               <button
                 phx-click="remove_upstream"
+                disabled={@read_only}
                 phx-value-id={p.id}
                 class="btn btn-ghost btn-xs text-error"
               >
@@ -346,7 +357,7 @@ defmodule EliHoleWeb.SettingsLive do
               placeholder="1.1.1.1:53"
               class="input input-sm input-bordered w-40"
             />
-            <button type="submit" class="btn btn-primary btn-sm">Add</button>
+            <button type="submit" class="btn btn-primary btn-sm" disabled={@read_only}>Add</button>
           </form>
         </div>
 
@@ -426,7 +437,7 @@ defmodule EliHoleWeb.SettingsLive do
               max="86400"
               class="input input-sm input-bordered w-28"
             />
-            <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+            <button type="submit" class="btn btn-primary btn-sm" disabled={@read_only}>Apply</button>
           </form>
         </div>
         <div class="bg-base-200 rounded-xl p-4 space-y-3">
@@ -472,7 +483,7 @@ defmodule EliHoleWeb.SettingsLive do
                   <button
                     type="submit"
                     class="btn btn-primary btn-sm"
-                    disabled={@uploads.teleporter_file.entries == []}
+                    disabled={@read_only or @uploads.teleporter_file.entries == []}
                   >
                     <.icon name="hero-arrow-down-tray" class="size-4" /> Import
                   </button>

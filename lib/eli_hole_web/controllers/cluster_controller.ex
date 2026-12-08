@@ -5,6 +5,10 @@ defmodule EliHoleWeb.ClusterController do
 
   require Logger
 
+  # Master-only endpoints: a slave refuses them with 409 + the master's URL, so
+  # a misdirected caller (another slave, a script) knows where to go instead.
+  plug :refuse_on_slave when action in [:register, :receive_stats]
+
   def register(conn, %{"name" => name, "url" => url, "api_key" => api_key}) do
     case Cluster.register_or_update(name, url, api_key) do
       {:ok, _node} ->
@@ -70,6 +74,17 @@ defmodule EliHoleWeb.ClusterController do
   def get_config(conn, _params) do
     config = Cluster.export_config()
     json(conn, config)
+  end
+
+  defp refuse_on_slave(conn, _opts) do
+    if Cluster.slave?() do
+      conn
+      |> put_status(409)
+      |> json(%{error: Cluster.slave_write_error(), master_url: Cluster.master_url()})
+      |> halt()
+    else
+      conn
+    end
   end
 
   defp format_errors(%Ecto.Changeset{} = changeset) do

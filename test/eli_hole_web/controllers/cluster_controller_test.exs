@@ -238,4 +238,47 @@ defmodule EliHoleWeb.ClusterControllerTest do
       assert json_response(conn, 401)
     end
   end
+
+  describe "master-only endpoints on a slave" do
+    setup do
+      for {key, value} <- [cluster_role: :slave, cluster_master_url: "http://master.test:4000"] do
+        prev = Application.fetch_env(:eli_hole, key)
+        Application.put_env(:eli_hole, key, value)
+
+        on_exit(fn ->
+          case prev do
+            {:ok, v} -> Application.put_env(:eli_hole, key, v)
+            :error -> Application.delete_env(:eli_hole, key)
+          end
+        end)
+      end
+
+      :ok
+    end
+
+    test "register is refused with 409 and the master URL", %{conn: conn} do
+      conn =
+        post(auth_conn(conn), ~p"/api/cluster/register", %{
+          name: "other",
+          url: "http://other:4000",
+          api_key: "k"
+        })
+
+      assert %{"error" => error, "master_url" => "http://master.test:4000"} =
+               json_response(conn, 409)
+
+      assert error =~ "make changes on the master at http://master.test:4000"
+      assert Cluster.list_nodes() == []
+    end
+
+    test "stats are refused with 409 and the master URL", %{conn: conn} do
+      conn = post(auth_conn(conn), ~p"/api/cluster/stats", %{node_name: "x", stats: %{}})
+      assert %{"master_url" => "http://master.test:4000"} = json_response(conn, 409)
+    end
+
+    test "GET config stays readable", %{conn: conn} do
+      conn = get(auth_conn(conn), ~p"/api/cluster/config")
+      assert %{"blocklist_entries" => _} = json_response(conn, 200)
+    end
+  end
 end

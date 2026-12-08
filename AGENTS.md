@@ -29,7 +29,7 @@ This is a DNS sinkhole web application (Pi-hole analog) built with the Phoenix w
 - `lib/eli_hole/dns/local_record.ex` — LocalRecord Ecto schema (A/AAAA/CNAME)
 - `lib/eli_hole/dns/local_dns.ex` — Local DNS GenServer: ETS cache + CRUD + bulk import
 - `lib/eli_hole/dns/teleporter.ex` — Pi-hole teleporter import/export
-- `lib/eli_hole/dns/cluster.ex` — Cluster context: config export/import, node CRUD, push logic
+- `lib/eli_hole/dns/cluster.ex` — Cluster context: config export/import, node CRUD, push logic; `master_url/0` + `slave_write_error/0` (single refusal text for slave writes, names `CLUSTER_MASTER_URL`)
 - `lib/eli_hole/dns/cluster_node.ex` — ClusterNode Ecto schema
 - `lib/eli_hole/dns/cluster_manager.ex` — Master GenServer: PubSub → debounced push to slaves
 - `lib/eli_hole/dns/cluster_sync.ex` — Slave GenServer: register + push stats to master
@@ -59,6 +59,7 @@ This is a DNS sinkhole web application (Pi-hole analog) built with the Phoenix w
 - `lib/eli_hole_web/controllers/health_controller.ex` — `GET /api/health` (`:api` pipeline): 200 ok / 503 degraded JSON
 - `lib/eli_hole_web/controllers/metrics_controller.ex` — `GET /metrics` (no auth/session): `text/plain; version=0.0.4` exposition
 - `lib/eli_hole_web/plugs/cluster_auth.ex` — API key auth for cluster endpoints
+- `lib/eli_hole_web/slave_read_only.ex` — LiveView `on_mount {EliHoleWeb.SlaveReadOnly, ~w(write events)}`: assigns `read_only`/`master_url` (pass both to `<Layouts.app>` → read-only banner linking the master) and on a slave halts the listed write events server-side with an error flash from `Cluster.slave_write_error/0`. **Any new LiveView event that mutates replicated config (blocklist/whitelist/adlists/local DNS/upstreams/TTL) must be added to its page's list** and its control get `disabled={@read_only}`. `ClusterController` refuses master-only `register`/`stats` on a slave with `409 {error, master_url}`; MCP `require_master`/`require_not_slave` use the same message
 - `lib/eli_hole/mcp/tools.ex` — MCP tool catalogue + dispatch for cluster management (`list/0`, `call/2` → `{:ok, map} | {:error, msg}`): status/nodes/stats, node CRUD, config push, block/allow domains (via Blocklist/Whitelist contexts → ClusterManager replicates), gravity. Node tools master-only; config edits refused on slaves. Wildcard domains normalized to `*.parent`; gravity entries can't be unblocked
 - `lib/eli_hole_web/controllers/mcp_controller.ex` — MCP Streamable HTTP endpoint `POST /mcp` (stateless JSON-RPC 2.0, batches, no SSE; GET/DELETE → 405): `initialize` (version negotiation), `ping`, `tools/list`, `tools/call`
 - `lib/eli_hole_web/plugs/mcp_auth.ex` — `Authorization: Bearer <MCP_API_KEY>` auth for `/mcp`; 503 when the key is unset

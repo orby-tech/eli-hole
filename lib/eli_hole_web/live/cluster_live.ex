@@ -1,6 +1,9 @@
 defmodule EliHoleWeb.ClusterLive do
   use EliHoleWeb, :live_view
 
+  # Replicated config is read-only on a cluster slave (writes go to the master).
+  on_mount {EliHoleWeb.SlaveReadOnly, ~w(add_node delete_node push_config push_all)}
+
   alias EliHole.DNS.{Cluster, ClusterManager, ClusterSync}
 
   @refresh_interval 5_000
@@ -143,7 +146,12 @@ defmodule EliHoleWeb.ClusterLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} active_nav={@active_nav}>
+    <Layouts.app
+      flash={@flash}
+      active_nav={@active_nav}
+      read_only={@read_only}
+      master_url={@master_url}
+    >
       <div class="space-y-6">
         <div class="flex items-center justify-between">
           <div>
@@ -360,7 +368,7 @@ defmodule EliHoleWeb.ClusterLive do
           <div class="flex justify-between">
             <span class="opacity-60">Master URL</span>
             <span class="font-mono text-xs">
-              {Application.get_env(:eli_hole, :cluster_master_url) || "—"}
+              {Cluster.master_url() || "—"}
             </span>
           </div>
           <div class="flex justify-between">
