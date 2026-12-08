@@ -72,6 +72,24 @@ defmodule EliHole.DNS.Whitelist do
 
   def get_entry!(id), do: Repo.get!(WhitelistEntry, id)
 
+  def get_entry(id), do: Repo.get(WhitelistEntry, id)
+
+  @doc """
+  List entries, optionally filtered by exact `domain` and/or `type`. Used by the REST API.
+  """
+  def list_filtered(filters) do
+    WhitelistEntry
+    |> filter_eq(:domain, filters["domain"])
+    |> filter_eq(:type, filters["type"])
+    |> order_by(asc: :id)
+    |> Repo.all()
+  end
+
+  defp filter_eq(query, field, value) when is_binary(value) and value != "",
+    do: where(query, [e], field(e, ^field) == ^value)
+
+  defp filter_eq(query, _field, _value), do: query
+
   def create_entry(attrs) do
     result =
       %WhitelistEntry{}

@@ -81,6 +81,26 @@ defmodule EliHole.DNS.Blocklist do
 
   def get_entry!(id), do: Repo.get!(BlocklistEntry, id)
 
+  def get_entry(id), do: Repo.get(BlocklistEntry, id)
+
+  @doc """
+  List manually managed entries (gravity/adlist entries excluded), optionally
+  filtered by exact `domain` and/or `type`. Used by the REST API.
+  """
+  def list_filtered(filters) do
+    BlocklistEntry
+    |> where([e], is_nil(e.source) or not like(e.source, "gravity:%"))
+    |> filter_eq(:domain, filters["domain"])
+    |> filter_eq(:type, filters["type"])
+    |> order_by(asc: :id)
+    |> Repo.all()
+  end
+
+  defp filter_eq(query, field, value) when is_binary(value) and value != "",
+    do: where(query, [e], field(e, ^field) == ^value)
+
+  defp filter_eq(query, _field, _value), do: query
+
   def create_entry(attrs) do
     result =
       %BlocklistEntry{}

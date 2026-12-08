@@ -64,6 +64,7 @@ DNS sinkhole built with Elixir and Phoenix. Like Pi-hole, but in Elixir.
 - Slaves run gravity independently with synced adlist URLs
 - Admin UI at `/admin/cluster` — add/remove nodes, view status, trigger manual push
 - API key auth via `X-Cluster-Key` header
+- REST API `/api/v1` (Bearer `API_KEY`, falls back to `MCP_API_KEY`) — CRUD for adlists, blocklist and whitelist entries; used by the Terraform/OpenTofu provider (`terraform-provider/`)
 - MCP server at `POST /mcp` (Bearer `MCP_API_KEY`) — manage nodes, push config, block/allow domains cluster-wide from Claude Code or any MCP client
 - Roles: `standalone` (default), `master`, `slave` — set via `INSTANCE_ROLE` env var
 
@@ -166,6 +167,7 @@ make dev.validate.encrypted            # smoke-test DoH (GET/POST) + DoT against
 | `INSTANCE_NAME`      | auto                    | Node name for cluster identification                       |
 | `INSTANCE_URL`       | (none)                  | This instance's URL reachable by master (slave only)       |
 | `MCP_API_KEY`        | (none)                  | Bearer token for the `/mcp` endpoint — MCP off until set   |
+| `API_KEY`            | (`MCP_API_KEY`)         | Bearer token for the REST API `/api/v1` — off if neither set |
 
 ## Architecture
 
@@ -333,6 +335,25 @@ Tools: `cluster_status`, `list_nodes`, `get_node_stats`, `add_node`, `update_nod
 every slave through the normal debounced push. Node tools require a master; config edits are
 refused on a slave (the master would overwrite them).
 
+### REST API and Terraform/OpenTofu provider
+
+`/api/v1` is a small JSON API for config-as-code. Auth: `Authorization: Bearer <API_KEY>`
+(`MCP_API_KEY` is accepted when `API_KEY` is unset; neither set → 503, API off).
+
+| Route | Methods |
+| --- | --- |
+| `/api/v1/adlists[/:id]` | `GET` (list, `?address=`), `POST`, `GET/PATCH/DELETE :id` |
+| `/api/v1/blocklist[/:id]` | same, list filters `?domain=&type=`; gravity entries hidden from the list and read-only (409) |
+| `/api/v1/whitelist[/:id]` | same as blocklist |
+
+Writes go through the normal contexts, so a master replicates them to every slave; on a
+slave writes return 409. Validation errors are 422 `{"errors": {field: [msg]}}`.
+
+The provider lives in [`terraform-provider/`](terraform-provider/README.md) (Go,
+terraform-plugin-framework): resources `elihole_adlist`, `elihole_blocked_domain`,
+`elihole_allowed_domain` with import. Install into the local plugin mirror with
+`make -C terraform-provider install`.
+
 ### Cluster Demo (Master + 2 Slaves)
 
 ```bash
@@ -408,4 +429,4 @@ Note: binding to port 53 requires root or `CAP_NET_BIND_SERVICE`.
 ### Polish
 
 - [ ] **Notification on gravity failure** — alert when adlist download fails
-- [ ] **API for external integrations** — REST/JSON API for blocklist/stats
+- [ ] **Stats API** — REST/JSON endpoints for query stats (config CRUD is done: `/api/v1`)

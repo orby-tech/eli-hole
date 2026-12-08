@@ -61,7 +61,10 @@ This is a DNS sinkhole web application (Pi-hole analog) built with the Phoenix w
 - `lib/eli_hole_web/plugs/cluster_auth.ex` — API key auth for cluster endpoints
 - `lib/eli_hole/mcp/tools.ex` — MCP tool catalogue + dispatch for cluster management (`list/0`, `call/2` → `{:ok, map} | {:error, msg}`): status/nodes/stats, node CRUD, config push, block/allow domains (via Blocklist/Whitelist contexts → ClusterManager replicates), gravity. Node tools master-only; config edits refused on slaves. Wildcard domains normalized to `*.parent`; gravity entries can't be unblocked
 - `lib/eli_hole_web/controllers/mcp_controller.ex` — MCP Streamable HTTP endpoint `POST /mcp` (stateless JSON-RPC 2.0, batches, no SSE; GET/DELETE → 405): `initialize` (version negotiation), `ping`, `tools/list`, `tools/call`
-- `lib/eli_hole_web/plugs/mcp_auth.ex` — `Authorization: Bearer <MCP_API_KEY>` auth for `/mcp`; 503 when the key is unset
+- `lib/eli_hole_web/plugs/bearer_auth.ex` — generic `Authorization: Bearer` plug (opts `keys:` app-env keys tried in order, `label:` for the 503 message); constant-time compare + same-host `Origin` guard
+- `lib/eli_hole_web/plugs/mcp_auth.ex` — `BearerAuth` with `MCP_API_KEY` for `/mcp`; 503 when the key is unset
+- `lib/eli_hole_web/controllers/api/` — REST API `/api/v1` (pipeline `:api_v1`, `BearerAuth` keys `[:api_key, :mcp_api_key]`): `AdlistController`, `BlocklistController`, `WhitelistController` (the latter two delegate to `EntryActions`), shared `Helpers` (slave write guard → 409, id parsing, 422 changeset errors, JSON shapes). Writes go through the contexts (ETS reload + replication). Gravity blocklist entries (`source` = `gravity:<id>`) are hidden from lists and read-only. Contexts expose `get/1`/`get_entry/1` + `list_filtered/1` for it
+- `terraform-provider/` — Go Terraform/OpenTofu provider over `/api/v1` (own `go.mod`, `make check` = gofmt + vet + acceptance tests against an in-process fake API; `ELIHOLE_ENDPOINT`/`ELIHOLE_API_KEY` to run them against a real instance). Spec: `specs/001-terraform-provider/`
 
 ## Project guidelines
 
