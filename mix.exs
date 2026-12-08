@@ -98,10 +98,18 @@ defmodule EliHole.MixProject do
         "compile --warnings-as-errors",
         "deps.unlock --unused",
         "format",
+        &format_check/1,
         "credo --strict",
         "sobelow --config",
         "test"
       ]
     ]
   end
+
+  # Same check as the pre-commit hook. Plain `mix format` skips files older than
+  # `_build/<env>/lib/eli_hole/.mix/format_timestamp` (e.g. a `_build` copied into
+  # a git worktree), while `--check-formatted` always scans every input. `rerun`
+  # is required: an alias string "format --check-formatted" would be a no-op,
+  # because Mix runs each task only once per invocation.
+  defp format_check(_args), do: Mix.Task.rerun("format", ["--check-formatted"])
 end
