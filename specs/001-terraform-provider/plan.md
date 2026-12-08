@@ -61,6 +61,20 @@ terraform-provider/
 - Tests: `test/eli_hole_web/controllers/api/{local_dns,settings}_controller_test.exs`,
   `cache_test.exs` (IPv6 upstreams), `local_dns_settings_acc_test.go`.
 
+## T11 additions (cluster nodes)
+
+- Elixir: `Cluster.get_node/1` + `list_nodes_filtered/1`; `Helpers.require_master/2` (plug)
+  + `node_json/1`; `EliHoleWeb.API.NodeController` (409 on taken name, async push on
+  create / url-or-key change); route `resources "/nodes"`; `:phoenix, :filter_parameters`
+  adds `api_key`.
+- Go: client `Node*`, `FindNodeByName`, `IsConflict`; `cluster_node_resource.go`;
+  `httpURLValidator` gets an `attr` label, new `notBlank`; fake API serves
+  `/api/v1/nodes` (role switch for the slave 409).
+- Tests: `test/eli_hole_web/controllers/api/node_controller_test.exs` (fake slave via
+  Bandit, waits for push tasks), `cluster_node_acc_test.go` (CRUD, rename in place, import
+  by id/name, UI-delete + re-register rebind, out-of-band delete, self-registered → 409 →
+  import → apply, validation, slave 409).
+
 ## Risks
 
 - Server-side normalization vs. plan consistency → validators reject non-normalized

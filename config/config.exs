@@ -66,6 +66,10 @@ config :logger, :default_formatter,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
+# Keep secrets out of request logs (cluster node keys go through /api/v1/nodes
+# and /api/cluster/register).
+config :phoenix, :filter_parameters, ["password", "api_key", "secret"]
+
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
 import_config "#{config_env()}.exs"

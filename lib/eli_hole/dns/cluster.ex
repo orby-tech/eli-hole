@@ -59,6 +59,19 @@ defmodule EliHole.DNS.Cluster do
 
   def get_node!(id), do: Repo.get!(ClusterNode, id)
 
+  def get_node(id), do: Repo.get(ClusterNode, id)
+
+  @doc "Nodes for the REST API; optional exact `name` filter (string keys)."
+  def list_nodes_filtered(params) when is_map(params) do
+    case params do
+      %{"name" => name} when is_binary(name) ->
+        ClusterNode |> where([n], n.name == ^name) |> Repo.all()
+
+      _ ->
+        list_nodes()
+    end
+  end
+
   def get_node_by_name(name) do
     Repo.get_by(ClusterNode, name: name)
   end

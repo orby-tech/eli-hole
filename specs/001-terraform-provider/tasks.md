@@ -10,6 +10,6 @@
 - [x] T08 Resources `elihole_blocked_domain` / `elihole_allowed_domain` (CRUD + import by id/type:domain)
 - [x] T09 Acceptance tests (terraform-plugin-testing + OpenTofu) against fake API; real instance via ELIHOLE_ENDPOINT
 - [x] T10 E2E smoke: provider against a locally running EliHole
-- [ ] T11 Resource `elihole_cluster_node` (needs `/api/v1/nodes`, master-only)
+- [x] T11 Resource `elihole_cluster_node` (#790: `/api/v1/nodes` master-only, api_key write-only, 409 on taken name → import by name, read rebinds by name)
 - [x] T12 Local DNS records resource + settings (upstreams, cache TTL) resources (#791: `/api/v1/local-dns`, `/api/v1/settings`, `elihole_local_dns_record`, `elihole_settings`)
 - [ ] T13 Wire provider into `/home/a/infra/terraform` (mirror install, import existing master config)

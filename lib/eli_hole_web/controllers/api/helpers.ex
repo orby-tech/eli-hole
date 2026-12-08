@@ -22,6 +22,33 @@ defmodule EliHoleWeb.API.Helpers do
     end
   end
 
+  @doc """
+  Plug: cluster-node endpoints exist only on a master. A slave answers 409
+  with the master's URL (like `/api/cluster/register`); a standalone instance
+  has no cluster to manage.
+  """
+  def require_master(conn, _opts) do
+    cond do
+      Cluster.master?() ->
+        conn
+
+      Cluster.slave?() ->
+        conn
+        |> put_status(409)
+        |> json(%{error: Cluster.slave_write_error(), master_url: Cluster.master_url()})
+        |> halt()
+
+      true ->
+        conn
+        |> error(
+          409,
+          "cluster nodes are managed on a cluster master; this instance is " <>
+            "#{Cluster.instance_role()} (set INSTANCE_ROLE=master)"
+        )
+        |> halt()
+    end
+  end
+
   @doc "Parse a path id; anything but a positive integer is treated as not found."
   def parse_id(id) when is_binary(id) do
     case Integer.parse(id) do
@@ -85,6 +112,11 @@ defmodule EliHoleWeb.API.Helpers do
       :inserted_at,
       :updated_at
     ])
+  end
+
+  @doc "Cluster node JSON. `api_key` is write-only: never returned."
+  def node_json(node) do
+    Map.take(node, [:id, :name, :url, :status, :last_seen_at, :inserted_at, :updated_at])
   end
 
   @doc "Local DNS record JSON; the schema's `record_type` is exposed as `type`."

@@ -57,24 +57,43 @@ func (normalizedDomain) ValidateString(ctx context.Context, req validator.String
 
 var httpURL = regexp.MustCompile(`^https?://`)
 
-// httpURLValidator mirrors the server's adlist address check.
-type httpURLValidator struct{}
+// httpURLValidator mirrors the server's URL check for adlist addresses and
+// cluster node URLs (`^https?://`). attr names the value in diagnostics.
+type httpURLValidator struct{ attr string }
 
 func (httpURLValidator) Description(context.Context) string { return "must be an HTTP(S) URL" }
 
 func (v httpURLValidator) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
 
-func (httpURLValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+func (v httpURLValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
 	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
 		return
 	}
-	v := req.ConfigValue.ValueString()
-	if !httpURL.MatchString(v) {
-		resp.Diagnostics.AddAttributeError(req.Path, "Invalid adlist address", "address must start with http:// or https://")
-	} else if strings.ContainsAny(v, " \t\r\n") {
-		// The server stores the address verbatim: a stray newline from file()
-		// or a heredoc would silently become a different adlist.
-		resp.Diagnostics.AddAttributeError(req.Path, "Invalid adlist address", "address must not contain whitespace")
+	s := req.ConfigValue.ValueString()
+	summary := "Invalid " + v.attr
+	if !httpURL.MatchString(s) {
+		resp.Diagnostics.AddAttributeError(req.Path, summary, v.attr+" must start with http:// or https://")
+	} else if strings.ContainsAny(s, " \t\r\n") {
+		// The server stores the value verbatim: a stray newline from file()
+		// or a heredoc would silently become a different value.
+		resp.Diagnostics.AddAttributeError(req.Path, summary, v.attr+" must not contain whitespace")
+	}
+}
+
+// notBlank rejects whitespace-only strings, which Ecto's validate_required
+// treats as missing (the API would answer 422 "can't be blank").
+type notBlank struct{}
+
+func (notBlank) Description(context.Context) string { return "must not be blank" }
+
+func (v notBlank) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
+
+func (notBlank) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if strings.TrimSpace(req.ConfigValue.ValueString()) == "" {
+		resp.Diagnostics.AddAttributeError(req.Path, "Blank value", "must contain a non-whitespace character")
 	}
 }
 

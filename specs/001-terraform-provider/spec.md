@@ -1,7 +1,8 @@
 # 001 — Terraform/OpenTofu provider for EliHole
 
 Vikunja: #6 «Провайдер терраформа» (проект «программные задачи/eli-hole»).
-Status: MVP implemented (T01–T10), T12 done (local DNS + settings, Vikunja #791); follow-ups T11, T13 open.
+Status: MVP implemented (T01–T10), T12 done (local DNS + settings, Vikunja #791), T11 done
+(cluster nodes, Vikunja #790); follow-up T13 open.
 
 ## Context
 
@@ -29,7 +30,7 @@ API is part of this work.
 
 ## Non-goals (MVP)
 
-- Cluster nodes resource (`elihole_cluster_node`) — follow-up (T-task left open).
+- ~~Cluster nodes resource~~ — added in T11, see below.
 - Data sources — follow-up. (Local DNS records and replicated settings: added in T12, see below.)
 - Publishing to the public OpenTofu/Terraform registry.
 - Managing gravity-sourced blocklist entries (they come from adlists).
@@ -118,6 +119,34 @@ API is part of this work.
   optional+computed, ≥ 0). Omitted attributes keep the server value
   (`UseStateForUnknown`, not sent in PATCH). Create = adopt + PATCH. Import id `settings`.
 
+### T11 — cluster nodes (Vikunja #790)
+
+- R12. `GET/POST /api/v1/nodes`, `GET/PATCH/DELETE /api/v1/nodes/:id`, **master only**: on a
+  slave every action (reads too — a slave's node table is meaningless) → 409
+  `{"error", "master_url"}` (same body as `/api/cluster/register`); standalone → 409 naming
+  `INSTANCE_ROLE=master`. JSON: `id, name, url, status, last_seen_at, inserted_at,
+  updated_at`. Writable: `name`, `url`, `api_key`; `status`/`last_seen_at` are server-owned.
+  List filter `name` (exact). Server rules (`ClusterNode` changeset, nothing normalized):
+  `name`, `url`, `api_key` required (whitespace-only = blank), `url` `^https?://`, `name`
+  and `url` unique → 422.
+- R13. `api_key` = the key the master sends as `x-cluster-key` when pushing to the slave
+  (the slave's `CLUSTER_API_KEY`). **Write-only**: never in any response. Request logs
+  filter `api_key` (`:phoenix, :filter_parameters`).
+- R14. `POST` with a name that is already registered → 409 `{"error", "id"}` (see the
+  auto-registration decision). Create, and an update that changes `url` or `api_key`, push
+  the current config to the node in the background (as adding a node in `/admin/cluster`
+  does) → status `online`/`offline`; a rename does not push.
+- R15. `DELETE` removes the master's registration only (= the button in `/admin/cluster`):
+  the slave keeps its last config, stops receiving pushes, and registers again on its next
+  start.
+- P10. `elihole_cluster_node`: `name` (req, non-blank), `url` (req, http(s), no whitespace),
+  `api_key` (req, sensitive, non-blank); computed `id`. All three update in place.
+  `api_key` is kept in state as configured and never read (the server can't return it): no
+  perpetual diff, but out-of-band key changes are invisible. `status`/`last_seen_at` are not
+  exposed (they change every minute → refresh noise; data source later if needed). Import:
+  id or name; after import `api_key` is null in state → first plan = in-place update that
+  sends the configured key.
+
 ## Decisions
 
 - **Stack**: Go + `terraform-plugin-framework` (protocol 6; SDKv2 is maintenance-mode).
@@ -141,6 +170,29 @@ API is part of this work.
   still drops IPv6 upstreams (as before), and a new slave drops the ambiguous unbracketed
   IPv6 an older master sends (`Cluster.import_upstreams`) instead of misreading the port.
   IPv4 is unchanged.
+- **Cluster node identity = name; auto-registration race** (T11). A slave calls
+  `/api/cluster/register` on every start and the master upserts **by name**
+  (`Cluster.register_or_update/3`: url + api_key overwritten, id kept). Chosen behaviour:
+  - *Slave registered before `apply`*: `POST` → 409 with the existing id; the provider fails
+    with a hint to `tofu import elihole_cluster_node.<x> <name>`. No silent adoption: the
+    default `INSTANCE_NAME` is `node-<hostname>`, and adopting on create would let one
+    resource take over whichever node happens to have that name; "create" stays "create a
+    new registration", import is the explicit adopt.
+  - *Resource created first, slave starts later*: the slave updates the same row (same id).
+    A different `INSTANCE_URL` shows up as `url` drift and the next apply reverts it; the
+    slave overwrites it again on restart → the docs require `url` = `INSTANCE_URL`. An
+    `api_key` overwrite is invisible (write-only).
+  - *Deleted in the UI and re-registered by the slave* (new id): Read gets 404 by id, then
+    looks the node up by the name in state and rebinds to the new id (plan = update, not a
+    create that would hit the 409). Not found by name either → removed from state →
+    recreate. A rebind only follows the name the resource already owns, so it doesn't
+    contradict "no adoption on create".
+  - *Destroy while the slave runs*: the registration is gone until the slave restarts; then
+    it re-registers as an unmanaged node. Retiring a slave = destroy + stop it / unset its
+    `CLUSTER_MASTER_URL`.
+  Rejected: provider-side adopt-on-create (above); a server upsert on `POST` (would make
+  create overwrite a live slave's url/key); returning a key hash for drift detection
+  (leaks a verifier of the cluster secret for little gain; revisit if key drift bites).
 - **REST, not MCP**: MCP has no read-by-id and is keyed by domain, which can't support
   in-place updates or drift detection.
 
@@ -149,5 +201,5 @@ API is part of this work.
 - `make precommit` green (format, credo, sobelow, full suite incl. new API tests).
 - `cd terraform-provider && go vet ./... && go test ./...` green; acceptance suite
   (`TF_ACC=1`) green against the fake API; create → no-op plan → update → import →
-  destroy covered for every resource (T12: also run against a local instance via
-  `ELIHOLE_ENDPOINT`).
+  destroy covered for every resource (T12, T11: also run against a local instance via
+  `ELIHOLE_ENDPOINT`; T11 needs `INSTANCE_ROLE=master`).

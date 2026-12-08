@@ -56,7 +56,7 @@ func (r *adlistResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"address": schema.StringAttribute{
 				Required:    true,
 				Description: "HTTP(S) URL of the list (hosts or plain domains format). Unique.",
-				Validators:  []validator.String{httpURLValidator{}},
+				Validators:  []validator.String{httpURLValidator{attr: "adlist address"}},
 			},
 			"enabled": schema.BoolAttribute{
 				Optional:    true,

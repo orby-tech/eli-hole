@@ -2,6 +2,7 @@ package provider
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -26,17 +27,27 @@ type fakeAPI struct {
 	entries  map[string]map[int64]*client.Entry
 	records  map[int64]*client.LocalRecord
 	settings client.Settings
+	// Cluster nodes; the api_key is kept but never returned (write-only).
+	nodes    map[int64]*client.Node
+	nodeKeys map[int64]string
+	role     string // "master" (default), "slave" or "standalone"
 }
 
 func newFakeAPI(key string) *httptest.Server {
-	f := &fakeAPI{
+	return httptest.NewServer(newFake(key))
+}
+
+func newFake(key string) *fakeAPI {
+	return &fakeAPI{
 		key:      key,
 		adlists:  map[int64]*client.Adlist{},
 		entries:  map[string]map[int64]*client.Entry{client.Blocklist: {}, client.Whitelist: {}},
 		records:  map[int64]*client.LocalRecord{},
 		settings: client.Settings{Upstreams: []string{"8.8.8.8:53", "8.8.4.4:53"}, CacheTTL: 300},
+		nodes:    map[int64]*client.Node{},
+		nodeKeys: map[int64]string{},
+		role:     "master",
 	}
-	return httptest.NewServer(f)
 }
 
 var idPath = regexp.MustCompile(`^/api/v1/(adlists|blocklist|whitelist|local-dns)(?:/([^/]+))?$`)
@@ -56,6 +67,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if r.URL.Path == "/api/v1/settings" {
 		f.serveSettings(w, r.Method, body)
+		return
+	}
+	if rawID, ok := strings.CutPrefix(r.URL.Path, "/api/v1/nodes"); ok {
+		f.serveNodes(w, r, strings.TrimPrefix(rawID, "/"), body)
 		return
 	}
 	m := idPath.FindStringSubmatch(r.URL.Path)
@@ -373,6 +388,107 @@ func (f *fakeAPI) serveSettings(w http.ResponseWriter, method string, body map[s
 	}
 	f.settings = next
 	writeJSON(w, 200, f.settings)
+}
+
+// serveNodes mirrors /api/v1/nodes: master only (409 elsewhere), unique name
+// and url (422), create on a taken name -> 409 with the existing id, api_key
+// required but never returned.
+func (f *fakeAPI) serveNodes(w http.ResponseWriter, r *http.Request, rawID string, body map[string]any) {
+	if f.role != "master" {
+		writeJSON(w, 409, map[string]any{"error": "this node is a cluster slave: its config is managed by the master", "master_url": nil})
+		return
+	}
+	if rawID == "" {
+		switch r.Method {
+		case http.MethodGet:
+			name := r.URL.Query().Get("name")
+			data := []any{}
+			for _, n := range f.nodes {
+				if !r.URL.Query().Has("name") || n.Name == name {
+					data = append(data, n)
+				}
+			}
+			writeJSON(w, 200, map[string]any{"data": data})
+		case http.MethodPost:
+			if name, _ := body["name"].(string); name != "" {
+				for _, n := range f.nodes {
+					if n.Name == name {
+						writeJSON(w, 409, map[string]any{"error": fmt.Sprintf("node %q is already registered (id %d) — import it instead of creating it", name, n.ID), "id": n.ID})
+						return
+					}
+				}
+			}
+			n, key := &client.Node{Status: "pending"}, ""
+			if f.applyNode(w, n, &key, body) {
+				f.nextID++
+				n.ID = f.nextID
+				f.nodes[n.ID], f.nodeKeys[n.ID] = n, key
+				writeJSON(w, 201, n)
+			}
+		default:
+			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		}
+		return
+	}
+	id, _ := strconv.ParseInt(rawID, 10, 64)
+	n, ok := f.nodes[id]
+	if !ok {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, 200, n)
+	case http.MethodPatch:
+		cp, key := *n, f.nodeKeys[id]
+		if f.applyNode(w, &cp, &key, body) {
+			*n, f.nodeKeys[id] = cp, key
+			writeJSON(w, 200, n)
+		}
+	case http.MethodDelete:
+		delete(f.nodes, id)
+		delete(f.nodeKeys, id)
+		w.WriteHeader(204)
+	default:
+		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+	}
+}
+
+func (f *fakeAPI) applyNode(w http.ResponseWriter, n *client.Node, key *string, body map[string]any) bool {
+	if v, ok := body["name"].(string); ok {
+		n.Name = v
+	}
+	if v, ok := body["url"].(string); ok {
+		n.URL = v
+	}
+	if v, ok := body["api_key"]; ok {
+		*key, _ = v.(string)
+	}
+	errs := map[string][]string{}
+	for field, val := range map[string]string{"name": n.Name, "url": n.URL, "api_key": *key} {
+		if strings.TrimSpace(val) == "" {
+			errs[field] = []string{"can't be blank"}
+		}
+	}
+	if _, blank := errs["url"]; !blank && !httpURL.MatchString(n.URL) {
+		errs["url"] = []string{"must be an HTTP(S) URL"}
+	}
+	for _, other := range f.nodes {
+		if other.ID == n.ID {
+			continue
+		}
+		if other.Name == n.Name {
+			errs["name"] = []string{"has already been taken"}
+		}
+		if other.URL == n.URL {
+			errs["url"] = []string{"has already been taken"}
+		}
+	}
+	if len(errs) > 0 {
+		writeJSON(w, 422, map[string]any{"errors": errs})
+		return false
+	}
+	return true
 }
 
 // commentValue mimics Ecto: "" (and null) cast to nil.

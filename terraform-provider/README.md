@@ -42,6 +42,7 @@ provider "elihole" {
 | `elihole_allowed_domain` | same as blocked | `id`, `source` | id or `<type>:<domain>` |
 | `elihole_local_dns_record` | `domain`, `type` (`A`/`AAAA`/`CNAME`, default A), `target`, `enabled` (default true), `comment` | `id` | id or `<type>:<domain>` (e.g. `A:nas.lan`) |
 | `elihole_settings` (singleton) | `upstreams` (ordered list), `cache_ttl` (seconds, ≥ 0) — both optional | `id` (`settings`) | `settings` |
+| `elihole_cluster_node` (master only) | `name` (unique, = slave's `INSTANCE_NAME`), `url` (http/https, unique, = slave's `INSTANCE_URL`), `api_key` (sensitive, = slave's `CLUSTER_API_KEY`) | `id` | id or name |
 
 Rules, checked at plan time so the plan never keeps showing a diff:
 
@@ -65,6 +66,36 @@ Rules, checked at plan time so the plan never keeps showing a diff:
   **Destroy only removes it from state**: the instance keeps its settings (there is no
   "no settings" state, and a reset to built-in upstreams would silently reroute DNS).
 
+### `elihole_cluster_node`
+
+A slave registered on the master: the master pushes its config to `url`, sending `api_key`
+as `x-cluster-key`. Only a master serves `/api/v1/nodes`; a slave or standalone instance
+answers 409.
+
+- **`api_key` is write-only.** The API never returns it, so the provider keeps the
+  configured value in state and never reads it back. A key changed outside Terraform (in
+  the UI, or by the slave re-registering with another `CLUSTER_API_KEY`) is not detected;
+  change the HCL value to push a new one. After `import` the state has no key, so the first
+  plan shows an in-place update that sends the configured key.
+- **Slaves register themselves.** On startup a slave calls `/api/cluster/register` and the
+  master creates or updates the node **by name** (url, api_key). The resource follows the
+  same rule:
+  - Slave registered first, then `apply` → create fails with "already registered (id N)".
+    Terraform never adopts a node silently (two slaves left on a default name would
+    otherwise be merged). Adopt it with `tofu import elihole_cluster_node.<x> <name>`; the
+    next apply sets `url` and `api_key` from config.
+  - Resource created first, slave starts later → the slave updates the same row (same name,
+    same id). If its `INSTANCE_URL` differs from `url`, the next plan reverts it, and the
+    slave overwrites it again on its next restart. Keep the two equal.
+  - Node deleted in the UI and re-registered by the slave (new id) → read finds it by name,
+    adopts the new id and plans an update, not a create.
+  - Node deleted outside Terraform and not re-registered → dropped from state, recreated.
+- **Destroy removes only the registration**, like the button in `/admin/cluster`. A running
+  slave keeps its last config and stays unregistered until its next restart, when it
+  registers again (and then shows up as an unmanaged node). To retire a slave, stop it or
+  unset its `CLUSTER_MASTER_URL` as well.
+- A purely numeric name can only be imported by id.
+
 ## Tests
 
 ```bash
@@ -73,5 +104,6 @@ ELIHOLE_ENDPOINT=http://localhost:4000 ELIHOLE_API_KEY=... make testacc   # agai
 ```
 
 The acceptance tests use `tofu` from PATH (`TF_ACC_TERRAFORM_PATH` overrides it). Against a real
-instance they create entries under random `tf-*.example.com` / `tf-*.lan` names and delete them
-afterwards; the settings test rewrites upstreams and cache TTL and restores the originals at the end.
+instance they create entries under random `tf-*.example.com` / `tf-*.lan` names (and cluster nodes
+named `tf-*` pointing at `http://tf-*.invalid:4000`, so the real master's config push fails fast)
+and delete them afterwards; the node tests need the instance to run with `INSTANCE_ROLE=master`; the settings test rewrites upstreams and cache TTL and restores the originals at the end.

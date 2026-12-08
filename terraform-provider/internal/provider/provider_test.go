@@ -68,7 +68,7 @@ func TestProviderSchemaValid(t *testing.T) {
 	for _, d := range schemaResp.Diagnostics {
 		t.Errorf("schema diagnostic: %s: %s", d.Summary, d.Detail)
 	}
-	for _, name := range []string{"elihole_adlist", "elihole_blocked_domain", "elihole_allowed_domain", "elihole_local_dns_record", "elihole_settings"} {
+	for _, name := range []string{"elihole_adlist", "elihole_blocked_domain", "elihole_allowed_domain", "elihole_local_dns_record", "elihole_settings", "elihole_cluster_node"} {
 		if _, ok := schemaResp.ResourceSchemas[name]; !ok {
 			t.Errorf("missing resource %s", name)
 		}

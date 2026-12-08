@@ -99,6 +99,9 @@ defmodule EliHoleWeb.Router do
     resources "/whitelist", WhitelistController, only: [:index, :show, :create, :update, :delete]
     resources "/local-dns", LocalDNSController, only: [:index, :show, :create, :update, :delete]
 
+    # Cluster nodes registered on the master (master-only; 409 elsewhere).
+    resources "/nodes", NodeController, only: [:index, :show, :create, :update, :delete]
+
     # Singleton: replicated settings (upstreams, cache TTL).
     get "/settings", SettingsController, :show
     patch "/settings", SettingsController, :update

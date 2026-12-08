@@ -112,6 +112,7 @@ func (p *eliholeProvider) Resources(_ context.Context) []func() resource.Resourc
 		NewAllowedDomainResource,
 		NewLocalDNSRecordResource,
 		NewSettingsResource,
+		NewClusterNodeResource,
 	}
 }
 

@@ -64,7 +64,7 @@ DNS sinkhole built with Elixir and Phoenix. Like Pi-hole, but in Elixir.
 - Slaves run gravity independently with synced adlist URLs
 - Admin UI at `/admin/cluster` — add/remove nodes, view status, trigger manual push
 - API key auth via `X-Cluster-Key` header
-- REST API `/api/v1` (Bearer `API_KEY`, falls back to `MCP_API_KEY`) — CRUD for adlists, blocklist/whitelist entries and local DNS records, read/update of replicated settings (upstreams, cache TTL); used by the Terraform/OpenTofu provider (`terraform-provider/`)
+- REST API `/api/v1` (Bearer `API_KEY`, falls back to `MCP_API_KEY`) — CRUD for adlists, blocklist/whitelist entries, local DNS records and cluster nodes (master only), read/update of replicated settings (upstreams, cache TTL); used by the Terraform/OpenTofu provider (`terraform-provider/`)
 - MCP server at `POST /mcp` (Bearer `MCP_API_KEY`) — manage nodes, push config, block/allow domains cluster-wide from Claude Code or any MCP client
 - Roles: `standalone` (default), `master`, `slave` — set via `INSTANCE_ROLE` env var
 - **Slave is read-only for replicated config** — blocklist, whitelist, adlists, local DNS, upstreams, cache TTL and teleporter import are refused on a slave (the master would overwrite them), with an error pointing at `CLUSTER_MASTER_URL`: admin UI shows a banner with a link to the master, disables the edit controls and rejects the events server-side; `POST /api/cluster/register` and `/api/cluster/stats` return `409 {"error", "master_url"}`; MCP tools return the master URL in the error. Node-local settings (DNSSEC enforce, rate limit, pause, query-log clear, gravity run, cache flush) stay editable on a slave
@@ -347,6 +347,7 @@ refused on a slave (the master would overwrite them); the error names the master
 | `/api/v1/blocklist[/:id]` | same, list filters `?domain=&type=`; gravity entries hidden from the list and read-only (409) |
 | `/api/v1/whitelist[/:id]` | same as blocklist |
 | `/api/v1/local-dns[/:id]` | same, list filters `?domain=&type=` (`type` = `A`/`AAAA`/`CNAME`) |
+| `/api/v1/nodes[/:id]` | **master only** (slave/standalone → 409, a slave also returns `master_url`): `GET` (list, `?name=`), `POST`, `GET/PATCH/DELETE :id`. Body `name`, `url`, `api_key` (the slave's `CLUSTER_API_KEY`; write-only, never returned). `POST` with an already registered name → 409 with the existing `id` (import it). `DELETE` removes the master's registration only, like the button in `/admin/cluster` |
 | `/api/v1/settings` | `GET`, `PATCH`/`PUT` (singleton): `{"upstreams": ["1.1.1.1:53", "[2606:4700:4700::1111]:53"], "cache_ttl": 300}`; only keys present are changed, `upstreams` replaces the whole ordered list |
 
 `/api/v1/settings` covers only settings the master replicates to slaves. DNSSEC enforcement,
@@ -357,7 +358,7 @@ slave writes return 409. Validation errors are 422 `{"errors": {field: [msg]}}`.
 
 The provider lives in [`terraform-provider/`](terraform-provider/README.md) (Go,
 terraform-plugin-framework): resources `elihole_adlist`, `elihole_blocked_domain`,
-`elihole_allowed_domain`, `elihole_local_dns_record`, `elihole_settings` with import. Install into the local plugin mirror with
+`elihole_allowed_domain`, `elihole_local_dns_record`, `elihole_settings`, `elihole_cluster_node` with import. Install into the local plugin mirror with
 `make -C terraform-provider install`.
 
 ### Cluster Demo (Master + 2 Slaves)

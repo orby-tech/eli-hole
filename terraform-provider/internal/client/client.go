@@ -47,6 +47,12 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound
 }
 
+// IsConflict reports whether err is a 409 from the API.
+func IsConflict(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict
+}
+
 // Adlist mirrors the API adlist JSON.
 type Adlist struct {
 	ID            int64   `json:"id"`
@@ -315,4 +321,59 @@ func (c *Client) GetSettings(ctx context.Context) (*Settings, error) {
 func (c *Client) UpdateSettings(ctx context.Context, in SettingsInput) (*Settings, error) {
 	var out Settings
 	return &out, c.do(ctx, http.MethodPatch, settingsPath, in, &out)
+}
+
+// --- cluster nodes (master only) ---
+
+// Node mirrors a cluster node registered on the master. The API never returns
+// the node's api_key (write-only).
+type Node struct {
+	ID         int64   `json:"id"`
+	Name       string  `json:"name"`
+	URL        string  `json:"url"`
+	Status     string  `json:"status"`
+	LastSeenAt *string `json:"last_seen_at"`
+}
+
+// NodeInput is the writable part of a node. All fields are always sent.
+type NodeInput struct {
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	APIKey string `json:"api_key"`
+}
+
+const nodesPath = "/api/v1/nodes"
+
+func (c *Client) CreateNode(ctx context.Context, in NodeInput) (*Node, error) {
+	var out Node
+	return &out, c.do(ctx, http.MethodPost, nodesPath, in, &out)
+}
+
+func (c *Client) GetNode(ctx context.Context, id int64) (*Node, error) {
+	var out Node
+	return &out, c.do(ctx, http.MethodGet, fmt.Sprintf("%s/%d", nodesPath, id), nil, &out)
+}
+
+func (c *Client) UpdateNode(ctx context.Context, id int64, in NodeInput) (*Node, error) {
+	var out Node
+	return &out, c.do(ctx, http.MethodPatch, fmt.Sprintf("%s/%d", nodesPath, id), in, &out)
+}
+
+func (c *Client) DeleteNode(ctx context.Context, id int64) error {
+	return c.do(ctx, http.MethodDelete, fmt.Sprintf("%s/%d", nodesPath, id), nil, nil)
+}
+
+// FindNodeByName returns the node with this exact name, or a 404 APIError.
+func (c *Client) FindNodeByName(ctx context.Context, name string) (*Node, error) {
+	var out struct {
+		Data []Node `json:"data"`
+	}
+	q := url.Values{"name": {name}}
+	if err := c.do(ctx, http.MethodGet, nodesPath+"?"+q.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	if len(out.Data) == 0 {
+		return nil, &APIError{Status: http.StatusNotFound, Message: "no cluster node named " + name}
+	}
+	return &out.Data[0], nil
 }
