@@ -40,6 +40,8 @@ provider "elihole" {
 | `elihole_adlist` | `address` (http/https, unique), `enabled` (default true), `comment` | `id`, `domain_count`, `last_updated_at` | id or address |
 | `elihole_blocked_domain` | `domain`, `type` (`exact`/`wildcard`/`regex`, default exact), `enabled` (default true), `comment` | `id`, `source` | id or `<type>:<domain>` |
 | `elihole_allowed_domain` | same as blocked | `id`, `source` | id or `<type>:<domain>` |
+| `elihole_local_dns_record` | `domain`, `type` (`A`/`AAAA`/`CNAME`, default A), `target`, `enabled` (default true), `comment` | `id` | id or `<type>:<domain>` (e.g. `A:nas.lan`) |
+| `elihole_settings` (singleton) | `upstreams` (ordered list), `cache_ttl` (seconds, ≥ 0) — both optional | `id` (`settings`) | `settings` |
 
 Rules, checked at plan time so the plan never keeps showing a diff:
 
@@ -52,6 +54,16 @@ Rules, checked at plan time so the plan never keeps showing a diff:
 - An object deleted outside Terraform is dropped from state, so the next apply recreates it.
 - Blocklist entries that come from adlists (gravity) are read-only, and the API does not list them.
 - Writes to a slave fail with HTTP 409. Point the provider at the master.
+- Local DNS `domain` must be trimmed and lowercase; `target` must match `type` (IPv4 for A,
+  IPv6 for AAAA, host name for CNAME). Disabled records and comments are not replicated to slaves.
+- `elihole_settings` manages only settings the master replicates (upstreams, cache TTL).
+  DNSSEC enforcement, rate limit and pause are node-local and stay in the admin UI.
+  Declare it once. Create adopts the instance's current settings and applies the
+  attributes you set; an omitted attribute keeps the server value (no diff).
+  `upstreams` replaces the whole list, in priority order, written canonically:
+  `1.1.1.1:53`, `[2606:4700:4700::1111]:53` (port required, lowercase compressed IPv6).
+  **Destroy only removes it from state**: the instance keeps its settings (there is no
+  "no settings" state, and a reset to built-in upstreams would silently reroute DNS).
 
 ## Tests
 
@@ -61,4 +73,5 @@ ELIHOLE_ENDPOINT=http://localhost:4000 ELIHOLE_API_KEY=... make testacc   # agai
 ```
 
 The acceptance tests use `tofu` from PATH (`TF_ACC_TERRAFORM_PATH` overrides it). Against a real
-instance they create entries under random `tf-*.example.com` names and delete them afterwards.
+instance they create entries under random `tf-*.example.com` / `tf-*.lan` names and delete them
+afterwards; the settings test rewrites upstreams and cache TTL and restores the originals at the end.

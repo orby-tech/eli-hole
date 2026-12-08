@@ -39,16 +39,23 @@ defmodule EliHoleWeb.API.Helpers do
   def not_found(conn), do: error(conn, 404, "not found")
 
   def changeset_error(conn, %Ecto.Changeset{} = changeset) do
-    errors =
-      Ecto.Changeset.traverse_errors(changeset, fn {msg, opts} ->
-        Enum.reduce(opts, msg, fn {key, value}, acc ->
-          String.replace(acc, "%{#{key}}", to_string(stringify(value)))
-        end)
-      end)
+    validation_error(conn, changeset_errors(changeset))
+  end
 
+  @doc "422 with `{errors: %{field => [msg]}}`."
+  def validation_error(conn, errors) when is_map(errors) do
     conn
     |> put_status(422)
     |> json(%{errors: errors})
+  end
+
+  @doc "Changeset errors as `%{field => [message]}` with interpolated options."
+  def changeset_errors(%Ecto.Changeset{} = changeset) do
+    Ecto.Changeset.traverse_errors(changeset, fn {msg, opts} ->
+      Enum.reduce(opts, msg, fn {key, value}, acc ->
+        String.replace(acc, "%{#{key}}", to_string(stringify(value)))
+      end)
+    end)
   end
 
   defp stringify(v) when is_binary(v) or is_number(v) or is_atom(v), do: v
@@ -78,5 +85,19 @@ defmodule EliHoleWeb.API.Helpers do
       :inserted_at,
       :updated_at
     ])
+  end
+
+  @doc "Local DNS record JSON; the schema's `record_type` is exposed as `type`."
+  def local_record_json(record) do
+    %{
+      id: record.id,
+      domain: record.domain,
+      type: record.record_type,
+      target: record.target,
+      enabled: record.enabled,
+      comment: record.comment,
+      inserted_at: record.inserted_at,
+      updated_at: record.updated_at
+    }
   end
 end

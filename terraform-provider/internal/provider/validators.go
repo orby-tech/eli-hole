@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strings"
 
@@ -75,4 +76,100 @@ func (httpURLValidator) ValidateString(_ context.Context, req validator.StringRe
 		// or a heredoc would silently become a different adlist.
 		resp.Diagnostics.AddAttributeError(req.Path, "Invalid adlist address", "address must not contain whitespace")
 	}
+}
+
+// lowercaseDomain rejects names the server would rewrite (local DNS records are
+// stored trimmed and lowercased).
+type lowercaseDomain struct{}
+
+func (lowercaseDomain) Description(context.Context) string { return "must be trimmed and lowercase" }
+
+func (v lowercaseDomain) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
+
+func (lowercaseDomain) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	s := req.ConfigValue.ValueString()
+	if want := strings.ToLower(strings.TrimSpace(s)); s != want {
+		resp.Diagnostics.AddAttributeError(req.Path, "Domain is not normalized",
+			fmt.Sprintf("EliHole stores local DNS names trimmed and lowercased; use %q instead of %q.", want, s))
+	}
+}
+
+// cnameTarget mirrors the server's CNAME target check.
+var cnameTarget = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+
+// localRecordTargetError checks target against the record type like the
+// server does (A: IPv4, AAAA: IPv6, CNAME: host name); "" means valid.
+func localRecordTargetError(recordType, target string) string {
+	switch recordType {
+	case "A":
+		if a, err := netip.ParseAddr(target); err != nil || !a.Is4() {
+			return "type A needs an IPv4 address, e.g. 192.168.1.10"
+		}
+	case "AAAA":
+		if a, err := netip.ParseAddr(target); err != nil || !a.Is6() || a.Zone() != "" {
+			return "type AAAA needs an IPv6 address without zone, e.g. fd00::10"
+		}
+	case "CNAME":
+		if !cnameTarget.MatchString(target) {
+			return "type CNAME needs a host name (letters, digits, '.', '-', '_')"
+		}
+	}
+	return ""
+}
+
+// canonicalUpstream returns "" when s is an upstream in the exact form the
+// server reports it ("ip:port", "[ipv6]:port"), else a message with a hint.
+// The server accepts looser input ("1.1.1.1", "[::1]") but reads it back in
+// canonical form, which would show as a diff on every plan.
+func canonicalUpstream(s string) string {
+	if a, err := netip.ParseAddr(s); err == nil {
+		return fmt.Sprintf("include the port: use %q", netip.AddrPortFrom(a.WithZone(""), 53).String())
+	}
+	ap, err := netip.ParseAddrPort(s)
+	if err != nil {
+		return "must be ip:port or [ipv6]:port, e.g. 1.1.1.1:53 or [2606:4700:4700::1111]:53"
+	}
+	a := ap.Addr()
+	switch {
+	case ap.Port() == 0:
+		return "port must be 1-65535"
+	case a.Zone() != "":
+		return "IPv6 zones are not supported"
+	case ipv4Compatible(a):
+		// IPv4-compatible (::a.b.c.d, deprecated): Erlang and Go print it differently.
+		return "deprecated IPv4-compatible IPv6 address; use the IPv4 address instead"
+	case ap.String() != s:
+		return fmt.Sprintf("not in canonical form: use %q", ap.String())
+	}
+	return ""
+}
+
+// upstreamValidator applies canonicalUpstream to one list element.
+type upstreamValidator struct{}
+
+func (upstreamValidator) Description(context.Context) string {
+	return "must be ip:port or [ipv6]:port in canonical form"
+}
+
+func (v upstreamValidator) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
+
+func (upstreamValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if msg := canonicalUpstream(req.ConfigValue.ValueString()); msg != "" {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid upstream", msg)
+	}
+}
+
+// ipv4Compatible reports ::a.b.c.d (first 96 bits zero, but not :: or ::1).
+func ipv4Compatible(a netip.Addr) bool {
+	if !a.Is6() || a == netip.IPv6Unspecified() || a == netip.IPv6Loopback() {
+		return false
+	}
+	b := a.As16()
+	return [12]byte(b[:12]) == [12]byte{}
 }

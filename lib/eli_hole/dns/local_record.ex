@@ -17,7 +17,7 @@ defmodule EliHole.DNS.LocalRecord do
   def changeset(record, attrs) do
     record
     |> cast(attrs, [:domain, :record_type, :target, :enabled, :comment])
-    |> validate_required([:domain, :target])
+    |> validate_required([:domain, :record_type, :target])
     |> validate_inclusion(:record_type, @valid_types)
     |> normalize_domain()
     |> validate_target()

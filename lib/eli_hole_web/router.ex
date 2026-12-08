@@ -97,6 +97,12 @@ defmodule EliHoleWeb.Router do
     resources "/adlists", AdlistController, only: [:index, :show, :create, :update, :delete]
     resources "/blocklist", BlocklistController, only: [:index, :show, :create, :update, :delete]
     resources "/whitelist", WhitelistController, only: [:index, :show, :create, :update, :delete]
+    resources "/local-dns", LocalDNSController, only: [:index, :show, :create, :update, :delete]
+
+    # Singleton: replicated settings (upstreams, cache TTL).
+    get "/settings", SettingsController, :show
+    patch "/settings", SettingsController, :update
+    put "/settings", SettingsController, :update
   end
 
   scope "/api", EliHoleWeb do

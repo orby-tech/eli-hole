@@ -47,6 +47,20 @@ terraform-provider/
 - Fake API mirrors server rules that matter for plans: downcase domain, empty comment →
   null, unique (domain,type) → 422, unknown id → 404.
 
+## T12 additions (local DNS + settings)
+
+- Elixir: `LocalDNS.get_record/1` + `list_filtered/1`; `Providers.replace_all/1` +
+  `same_as?/1`; `Cache.parse_upstream`/`format_upstream` handle `[ipv6]:port`;
+  `LocalRecord` requires `record_type`. Controllers `EliHoleWeb.API.LocalDNSController`,
+  `EliHoleWeb.API.SettingsController`; `Helpers.changeset_errors/1`,
+  `validation_error/2`, `local_record_json/1`. Routes `resources "/local-dns"`,
+  `get/patch/put "/settings"`.
+- Go: client `LocalRecord*`, `Settings*`; resources `local_dns_record_resource.go`,
+  `settings_resource.go`; validators `lowercaseDomain`, `localRecordTargetError`,
+  `upstreamValidator`; fake API serves `/api/v1/local-dns` and `/api/v1/settings`.
+- Tests: `test/eli_hole_web/controllers/api/{local_dns,settings}_controller_test.exs`,
+  `cache_test.exs` (IPv6 upstreams), `local_dns_settings_acc_test.go`.
+
 ## Risks
 
 - Server-side normalization vs. plan consistency → validators reject non-normalized

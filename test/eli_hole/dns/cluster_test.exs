@@ -232,6 +232,20 @@ defmodule EliHole.DNS.ClusterTest do
       :ok
     end
 
+    test "IPv6 upstreams round-trip bracketed; legacy unbracketed IPv6 is dropped" do
+      :ok =
+        Cluster.import_config(%{
+          "upstreams" => ["[2606:4700:4700::1111]:53", "2001:db8::1:53", "1.1.1.1:53"]
+        })
+
+      assert Cache.get_upstreams() == [
+               {{0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111}, 53},
+               {{1, 1, 1, 1}, 53}
+             ]
+
+      assert Cluster.export_config().upstreams == ["[2606:4700:4700::1111]:53", "1.1.1.1:53"]
+    end
+
     test "export returns the expected shape" do
       config = Cluster.export_config()
 
