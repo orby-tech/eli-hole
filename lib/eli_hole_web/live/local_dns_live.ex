@@ -1,6 +1,9 @@
 defmodule EliHoleWeb.LocalDNSLive do
   use EliHoleWeb, :live_view
 
+  # Replicated config is read-only on a cluster slave (writes go to the master).
+  on_mount {EliHoleWeb.SlaveReadOnly, ~w(add_record toggle_record delete_record import)}
+
   alias EliHole.DNS.{LocalDNS, LocalRecord}
 
   @impl true
@@ -149,7 +152,12 @@ defmodule EliHoleWeb.LocalDNSLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} active_nav={@active_nav}>
+    <Layouts.app
+      flash={@flash}
+      active_nav={@active_nav}
+      read_only={@read_only}
+      master_url={@master_url}
+    >
       <div class="space-y-6">
         <div class="flex items-center justify-between">
           <h1 class="text-2xl font-bold">Local DNS</h1>
@@ -216,7 +224,7 @@ defmodule EliHoleWeb.LocalDNSLive do
                 label="Comment"
               />
             </div>
-            <button type="submit" class="btn btn-primary btn-sm">Add</button>
+            <button type="submit" class="btn btn-primary btn-sm" disabled={@read_only}>Add</button>
           </.form>
         </div>
 
@@ -244,7 +252,9 @@ defmodule EliHoleWeb.LocalDNSLive do
                 placeholder="192.168.1.1 myrouter.local\n192.168.1.2 mynas.local\n10.0.0.5 homeassistant.local"
               >{@import_text}</textarea>
               <div class="flex justify-end mt-2">
-                <button type="submit" class="btn btn-primary btn-sm">Import</button>
+                <button type="submit" class="btn btn-primary btn-sm" disabled={@read_only}>
+                  Import
+                </button>
               </div>
             </form>
           <% end %>
@@ -304,6 +314,7 @@ defmodule EliHoleWeb.LocalDNSLive do
                 <td>
                   <button
                     phx-click="toggle_record"
+                    disabled={@read_only}
                     phx-value-id={record.id}
                     class={[
                       "badge badge-sm cursor-pointer",
@@ -320,6 +331,7 @@ defmodule EliHoleWeb.LocalDNSLive do
                 <td>
                   <button
                     phx-click="delete_record"
+                    disabled={@read_only}
                     phx-value-id={record.id}
                     data-confirm="Remove this record?"
                     class="btn btn-ghost btn-xs text-error"

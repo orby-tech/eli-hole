@@ -1,6 +1,9 @@
 defmodule EliHoleWeb.GravityLive do
   use EliHoleWeb, :live_view
 
+  # Replicated config is read-only on a cluster slave (writes go to the master).
+  on_mount {EliHoleWeb.SlaveReadOnly, ~w(add_adlist toggle_adlist delete_adlist)}
+
   alias EliHole.DNS.{Adlist, Adlists, Gravity}
 
   @impl true
@@ -98,7 +101,12 @@ defmodule EliHoleWeb.GravityLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} active_nav={@active_nav}>
+    <Layouts.app
+      flash={@flash}
+      active_nav={@active_nav}
+      read_only={@read_only}
+      master_url={@master_url}
+    >
       <div class="space-y-6">
         <div class="flex items-center justify-between">
           <h1 class="text-2xl font-bold">Gravity</h1>
@@ -166,7 +174,7 @@ defmodule EliHoleWeb.GravityLive do
                 label="Comment"
               />
             </div>
-            <button type="submit" class="btn btn-primary btn-sm">Add</button>
+            <button type="submit" class="btn btn-primary btn-sm" disabled={@read_only}>Add</button>
           </.form>
         </div>
 
@@ -207,6 +215,7 @@ defmodule EliHoleWeb.GravityLive do
                 <td>
                   <button
                     phx-click="toggle_adlist"
+                    disabled={@read_only}
                     phx-value-id={adlist.id}
                     class={[
                       "badge badge-sm cursor-pointer",
@@ -223,6 +232,7 @@ defmodule EliHoleWeb.GravityLive do
                 <td>
                   <button
                     phx-click="delete_adlist"
+                    disabled={@read_only}
                     phx-value-id={adlist.id}
                     data-confirm="Remove this adlist?"
                     class="btn btn-ghost btn-xs text-error"

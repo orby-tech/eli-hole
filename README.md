@@ -66,6 +66,7 @@ DNS sinkhole built with Elixir and Phoenix. Like Pi-hole, but in Elixir.
 - API key auth via `X-Cluster-Key` header
 - MCP server at `POST /mcp` (Bearer `MCP_API_KEY`) — manage nodes, push config, block/allow domains cluster-wide from Claude Code or any MCP client
 - Roles: `standalone` (default), `master`, `slave` — set via `INSTANCE_ROLE` env var
+- **Slave is read-only for replicated config** — blocklist, whitelist, adlists, local DNS, upstreams, cache TTL and teleporter import are refused on a slave (the master would overwrite them), with an error pointing at `CLUSTER_MASTER_URL`: admin UI shows a banner with a link to the master, disables the edit controls and rejects the events server-side; `POST /api/cluster/register` and `/api/cluster/stats` return `409 {"error", "master_url"}`; MCP tools return the master URL in the error. Node-local settings (DNSSEC enforce, rate limit, pause, query-log clear, gravity run, cache flush) stay editable on a slave
 
 ### Teleporter (Import/Export)
 
@@ -331,7 +332,7 @@ Tools: `cluster_status`, `list_nodes`, `get_node_stats`, `add_node`, `update_nod
 `remove_node`, `push_config`, `get_config`, `block_domain` / `unblock_domain`,
 `allow_domain` / `disallow_domain`, `gravity_update`. Block/allow edits on the master replicate to
 every slave through the normal debounced push. Node tools require a master; config edits are
-refused on a slave (the master would overwrite them).
+refused on a slave (the master would overwrite them); the error names the master URL to call instead.
 
 ### Cluster Demo (Master + 2 Slaves)
 

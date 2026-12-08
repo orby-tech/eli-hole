@@ -184,6 +184,26 @@ defmodule EliHole.MCP.ToolsTest do
       refute Blocklist.blocked?("x.test")
     end
 
+    test "slave refusals point at the master URL" do
+      with_role(:slave)
+      prev = Application.fetch_env(:eli_hole, :cluster_master_url)
+      Application.put_env(:eli_hole, :cluster_master_url, "http://master.test:4000")
+
+      on_exit(fn ->
+        case prev do
+          {:ok, v} -> Application.put_env(:eli_hole, :cluster_master_url, v)
+          :error -> Application.delete_env(:eli_hole, :cluster_master_url)
+        end
+      end)
+
+      assert {:error, msg} = Tools.call("allow_domain", %{"domain" => "y.test"})
+      assert msg =~ "make changes on the master at http://master.test:4000"
+
+      assert {:error, msg} = Tools.call("list_nodes", %{})
+      assert msg =~ "not a cluster master"
+      assert msg =~ "http://master.test:4000"
+    end
+
     test "config edits work standalone, not replicated" do
       with_role(:standalone)
       assert {:ok, %{replicated: false}} = Tools.call("block_domain", %{"domain" => "solo.test"})

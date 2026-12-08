@@ -32,6 +32,12 @@ defmodule EliHoleWeb.Layouts do
     default: nil,
     doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
 
+  attr :read_only, :boolean,
+    default: false,
+    doc: "cluster slave: show the read-only banner pointing at the master"
+
+  attr :master_url, :string, default: nil, doc: "master base URL for the read-only banner"
+
   slot :inner_block, required: true
 
   def app(assigns) do
@@ -194,6 +200,7 @@ defmodule EliHoleWeb.Layouts do
 
         <main class="flex-1 p-4 sm:p-6 overflow-auto">
           <div class="mx-auto max-w-6xl">
+            <.read_only_banner :if={@read_only} master_url={@master_url} />
             {render_slot(@inner_block)}
           </div>
         </main>
@@ -203,6 +210,41 @@ defmodule EliHoleWeb.Layouts do
     <.flash_group flash={@flash} />
     """
   end
+
+  attr :master_url, :string, default: nil
+
+  defp read_only_banner(assigns) do
+    ~H"""
+    <div
+      id="slave-read-only-banner"
+      role="alert"
+      class="mb-6 flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+    >
+      <.icon name="hero-lock-closed" class="size-5 shrink-0 text-warning" />
+      <div>
+        <p class="font-semibold">Read-only: this node is a cluster slave</p>
+        <p class="opacity-80">
+          Its config is replicated from the master and local edits would be overwritten.
+          <%= cond do %>
+            <% http_url?(@master_url) -> %>
+              Make changes on the master:
+              <a href={@master_url} target="_blank" rel="noopener" class="link font-mono">
+                {@master_url}
+              </a>
+            <% @master_url -> %>
+              Make changes on the master: <code>{@master_url}</code>
+            <% true -> %>
+              Make changes on the master (<code>CLUSTER_MASTER_URL</code> is not set).
+          <% end %>
+        </p>
+      </div>
+    </div>
+    """
+  end
+
+  # Only render http(s) URLs as live links (the value comes from env).
+  defp http_url?(url) when is_binary(url), do: Regex.match?(~r{\Ahttps?://}i, url)
+  defp http_url?(_), do: false
 
   attr :href, :string, required: true
   attr :icon, :string, required: true

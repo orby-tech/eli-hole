@@ -25,6 +25,31 @@ defmodule EliHole.DNS.Cluster do
   def master?, do: instance_role() == :master
   def slave?, do: instance_role() == :slave
 
+  @doc "Configured master base URL (`CLUSTER_MASTER_URL`), or `nil`."
+  def master_url do
+    case Application.get_env(:eli_hole, :cluster_master_url) do
+      url when is_binary(url) and url != "" -> url
+      _ -> nil
+    end
+  end
+
+  @doc """
+  Human-readable refusal for config writes on a slave. A slave's replicated
+  config (blocklist, whitelist, adlists, local DNS, upstreams, cache TTL) is
+  overwritten by every push from the master, so writes must go to the master.
+  """
+  def slave_write_error do
+    case master_url() do
+      nil ->
+        "this node is a cluster slave: its config is managed by the master " <>
+          "(CLUSTER_MASTER_URL is not set) — make changes on the master"
+
+      url ->
+        "this node is a cluster slave: its config is managed by the master — " <>
+          "make changes on the master at #{url}"
+    end
+  end
+
   def list_nodes do
     ClusterNode
     |> order_by(asc: :name)
@@ -341,7 +366,7 @@ defmodule EliHole.DNS.Cluster do
   end
 
   def push_stats_to_master(stats) do
-    master_url = Application.get_env(:eli_hole, :cluster_master_url)
+    master_url = master_url()
     api_key = Application.get_env(:eli_hole, :cluster_api_key)
     instance_name = Application.get_env(:eli_hole, :cluster_instance_name, "slave")
 
@@ -375,7 +400,7 @@ defmodule EliHole.DNS.Cluster do
   end
 
   def register_with_master do
-    master_url = Application.get_env(:eli_hole, :cluster_master_url)
+    master_url = master_url()
     api_key = Application.get_env(:eli_hole, :cluster_api_key)
     instance_name = Application.get_env(:eli_hole, :cluster_instance_name, "slave")
     instance_url = Application.get_env(:eli_hole, :cluster_instance_url)

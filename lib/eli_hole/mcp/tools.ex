@@ -188,7 +188,7 @@ defmodule EliHole.MCP.Tools do
      %{
        role: Cluster.instance_role(),
        instance_name: Application.get_env(:eli_hole, :cluster_instance_name),
-       master_url: if(Cluster.slave?(), do: Application.get_env(:eli_hole, :cluster_master_url)),
+       master_url: if(Cluster.slave?(), do: Cluster.master_url()),
        gravity: gravity_status(),
        local_stats: Map.put(QueryLog.stats(), :qps, QueryLog.recent_rate()),
        blocklist: Blocklist.stats(),
@@ -349,16 +349,21 @@ defmodule EliHole.MCP.Tools do
   # --- helpers ---
 
   defp require_master do
-    if Cluster.master?(),
-      do: :ok,
-      else: {:error, "this instance is #{Cluster.instance_role()}, not a cluster master"}
+    cond do
+      Cluster.master?() ->
+        :ok
+
+      Cluster.slave?() ->
+        {:error, "not a cluster master — " <> Cluster.slave_write_error() <> " (use its MCP)"}
+
+      true ->
+        {:error, "this instance is #{Cluster.instance_role()}, not a cluster master"}
+    end
   end
 
   defp require_not_slave do
     if Cluster.slave?(),
-      do:
-        {:error,
-         "this instance is a slave: its config is overwritten by the master — call the master's MCP instead"},
+      do: {:error, Cluster.slave_write_error() <> " (use its MCP)"},
       else: :ok
   end
 
