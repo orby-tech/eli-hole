@@ -26,6 +26,11 @@ defmodule EliHoleWeb.Router do
     plug EliHoleWeb.Plugs.MCPAuth
   end
 
+  pipeline :api_v1 do
+    plug :accepts, ["json"]
+    plug EliHoleWeb.Plugs.BearerAuth, keys: [:api_key, :mcp_api_key], label: "api"
+  end
+
   pipeline :cluster_auth do
     plug :accepts, ["json"]
     plug EliHoleWeb.Plugs.ClusterAuth
@@ -83,6 +88,15 @@ defmodule EliHoleWeb.Router do
     post "/", MCPController, :handle
     get "/", MCPController, :no_sse_stream
     delete "/", MCPController, :no_session
+  end
+
+  # REST API for config-as-code (Terraform/OpenTofu provider, scripts).
+  scope "/api/v1", EliHoleWeb.API do
+    pipe_through :api_v1
+
+    resources "/adlists", AdlistController, only: [:index, :show, :create, :update, :delete]
+    resources "/blocklist", BlocklistController, only: [:index, :show, :create, :update, :delete]
+    resources "/whitelist", WhitelistController, only: [:index, :show, :create, :update, :delete]
   end
 
   scope "/api", EliHoleWeb do

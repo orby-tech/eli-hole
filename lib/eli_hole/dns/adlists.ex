@@ -19,6 +19,21 @@ defmodule EliHole.DNS.Adlists do
 
   def get!(id), do: Repo.get!(Adlist, id)
 
+  def get(id), do: Repo.get(Adlist, id)
+
+  @doc "List adlists, optionally filtered by exact `address` (REST API lookup/import)."
+  def list_filtered(filters) do
+    Adlist
+    |> maybe_filter_address(filters["address"])
+    |> order_by(asc: :inserted_at)
+    |> Repo.all()
+  end
+
+  defp maybe_filter_address(query, address) when is_binary(address) and address != "",
+    do: where(query, [a], a.address == ^address)
+
+  defp maybe_filter_address(query, _), do: query
+
   def create(attrs) do
     result =
       %Adlist{}

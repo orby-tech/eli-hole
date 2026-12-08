@@ -40,6 +40,8 @@ config :eli_hole,
   cluster_role: cluster_role,
   cluster_api_key: System.get_env("CLUSTER_API_KEY"),
   mcp_api_key: System.get_env("MCP_API_KEY"),
+  # REST API (/api/v1); falls back to MCP_API_KEY when unset.
+  api_key: System.get_env("API_KEY"),
   cluster_master_url: System.get_env("CLUSTER_MASTER_URL"),
   cluster_instance_name:
     System.get_env("INSTANCE_NAME") || "node-#{System.get_env("HOSTNAME") || "unknown"}",
