@@ -74,6 +74,8 @@ defmodule EliHoleWeb.DashboardLiveTest do
     setup do
       PauseControl.resume()
       _ = :sys.get_state(PauseControl)
+      # "clicking a pause button" leaves blocking paused — don't leak it.
+      on_exit(fn -> PauseControl.resume() end)
       :ok
     end
 

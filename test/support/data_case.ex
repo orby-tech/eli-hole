@@ -16,6 +16,8 @@ defmodule EliHole.DataCase do
 
   use ExUnit.CaseTemplate
 
+  alias EliHole.DNS.{Blocklist, Gravity, PauseControl}
+
   using do
     quote do
       alias EliHole.Repo
@@ -38,6 +40,36 @@ defmodule EliHole.DataCase do
   def setup_sandbox(tags) do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(EliHole.Repo, shared: not tags[:async])
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+
+    # on_exit callbacks run in reverse order, so this runs BEFORE the owner is
+    # stopped (and after the test's own on_exit callbacks). Async tests get no
+    # drain, so they must not trigger Gravity casts or touch PauseControl.
+    if not tags[:async], do: on_exit(&reset_global_dns_state/0)
+  end
+
+  # App-wide singletons outlive a test, and the SQL sandbox can't roll back
+  # their ETS state or the work still queued in their mailboxes:
+  #
+  #   * `Gravity.update_now/0` is a cast (LiveView/MCP/cluster import trigger it
+  #     and return immediately). Left running past the test, it queries through
+  #     a dead sandbox owner and crashes Gravity and Blocklist mid-reload — the
+  #     restarted Blocklist recreates empty ETS tables and reloads into whichever
+  #     test runs next.
+  #   * A pause set by a test (e.g. a dashboard click) stays in PauseControl's
+  #     ETS, so every later blocklist test resolves its "blocked" domain upstream.
+  #
+  # Drain the mailboxes (`:sys.get_state` returns only after every message
+  # queued before it is handled; Gravity first, since it calls into Blocklist)
+  # while the sandbox is still alive, and clear any leaked pause.
+  @drain_timeout 30_000
+
+  defp reset_global_dns_state do
+    for name <- [Gravity, Blocklist],
+        pid = Process.whereis(name) do
+      :sys.get_state(pid, @drain_timeout)
+    end
+
+    if PauseControl.paused?(), do: PauseControl.resume()
   end
 
   @doc """
