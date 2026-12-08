@@ -26,7 +26,7 @@ This is a DNS sinkhole web application (Pi-hole analog) built with the Phoenix w
 - `lib/eli_hole/dns/pause_control.ex` — PauseControl GenServer: global "pause blocking for N minutes". ETS-cached `paused_until` unix deadline (hot path: `Resolver.blocked_domain?/1` short-circuits to not-blocked when `paused?/0`), persisted to `dns_settings` (key `pause_until`, survives restart mid-pause), PubSub `dns:pause`, auto-resume timer at expiry; `remaining/0` self-heals to 0 once the deadline passes. Whitelist/local DNS/cache unaffected. Controlled from the dashboard.
 - `lib/eli_hole/dns/adlist.ex` — Adlist Ecto schema (subscription URLs)
 - `lib/eli_hole/dns/adlists.ex` — Adlist CRUD context
-- `lib/eli_hole/dns/gravity.ex` — Gravity GenServer: scheduled + manual adlist download/sync
+- `lib/eli_hole/dns/gravity.ex` — Gravity GenServer: scheduled + manual adlist download/sync. First update `:initial_update_delay` ms after boot (default 60s, then every 24h; init opt overrides `config :eli_hole, EliHole.DNS.Gravity`); `:infinity`/`nil` disables scheduling — set in `config/test.exs`, tests call `update_sync/0` explicitly
 - `lib/eli_hole/dns/local_record.ex` — LocalRecord Ecto schema (A/AAAA/CNAME)
 - `lib/eli_hole/dns/local_dns.ex` — Local DNS GenServer: ETS cache + CRUD + bulk import
 - `lib/eli_hole/dns/teleporter.ex` — Pi-hole teleporter import/export

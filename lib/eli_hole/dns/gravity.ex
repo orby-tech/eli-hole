@@ -9,6 +9,7 @@ defmodule EliHole.DNS.Gravity do
   require Logger
 
   @default_interval_hours 24
+  @default_initial_delay 60_000
 
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -28,15 +29,27 @@ defmodule EliHole.DNS.Gravity do
 
   # --- GenServer ---
 
+  # `:initial_update_delay` (ms) — first scheduled update after boot; the
+  # 24h cycle starts from it. `:infinity`/`nil` disables scheduling entirely
+  # (test env: a timer firing mid-suite would query through a dead sandbox
+  # owner). Init opts override `config :eli_hole, EliHole.DNS.Gravity`.
   @impl true
-  def init(_opts) do
-    schedule_update(60_000)
+  def init(opts) do
+    config = Application.get_env(:eli_hole, __MODULE__, [])
+
+    delay =
+      Keyword.get(
+        opts,
+        :initial_update_delay,
+        Keyword.get(config, :initial_update_delay, @default_initial_delay)
+      )
 
     {:ok,
      %{
        last_update: nil,
        updating: false,
-       last_result: nil
+       last_result: nil,
+       timer: schedule_update(delay)
      }}
   end
 
@@ -61,25 +74,23 @@ defmodule EliHole.DNS.Gravity do
 
   @impl true
   def handle_call(:status, _from, state) do
-    {:reply, state, state}
+    {:reply, Map.delete(state, :timer), state}
   end
 
   @impl true
   def handle_info(:scheduled_update, %{updating: true} = state) do
-    schedule_update()
-    {:noreply, state}
+    {:noreply, %{state | timer: schedule_update(@default_interval_hours * 3_600_000)}}
   end
 
   def handle_info(:scheduled_update, state) do
     new_state = do_update(state)
-    schedule_update()
-    {:noreply, new_state}
+    {:noreply, %{new_state | timer: schedule_update(@default_interval_hours * 3_600_000)}}
   end
 
-  defp schedule_update(delay \\ nil) do
-    delay = delay || @default_interval_hours * 3_600_000
-    Process.send_after(self(), :scheduled_update, delay)
-  end
+  defp schedule_update(delay) when delay in [nil, :infinity], do: nil
+
+  defp schedule_update(delay) when is_integer(delay) and delay >= 0,
+    do: Process.send_after(self(), :scheduled_update, delay)
 
   defp do_update(state) do
     broadcast_status(:updating)
