@@ -28,6 +28,11 @@ config :eli_hole, start_dot_server?: false
 # covered directly via EliHole.DNS.QueryHistory in query_history_test.exs.
 config :eli_hole, EliHole.DNS.QueryLog, persist: false
 
+# Gravity schedules its first adlist update 60s after boot; in a long suite that
+# timer fires between tests with no live sandbox owner ("owner exited") and
+# crashes Gravity/Blocklist. Tests trigger updates explicitly instead.
+config :eli_hole, EliHole.DNS.Gravity, initial_update_delay: :infinity
+
 # In test we don't send emails
 config :eli_hole, EliHole.Mailer, adapter: Swoosh.Adapters.Test
 

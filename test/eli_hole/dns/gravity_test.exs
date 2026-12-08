@@ -62,6 +62,36 @@ defmodule EliHole.DNS.GravityTest do
     end
   end
 
+  describe "startup scheduling" do
+    test "the app-wide Gravity has no startup timer in test" do
+      assert Application.get_env(:eli_hole, Gravity)[:initial_update_delay] == :infinity
+      assert %{timer: nil} = :sys.get_state(Gravity)
+      refute Map.has_key?(Gravity.status(), :timer)
+    end
+
+    test "init schedules the first update after :initial_update_delay" do
+      assert {:ok, %{timer: ref}} = Gravity.init(initial_update_delay: 0)
+      assert is_reference(ref)
+      assert_receive :scheduled_update
+    end
+
+    test "init with :infinity or nil schedules nothing" do
+      for delay <- [:infinity, nil] do
+        assert {:ok, %{timer: nil}} = Gravity.init(initial_update_delay: delay)
+      end
+
+      refute_receive :scheduled_update, 50
+    end
+
+    test "a scheduled update re-arms the daily timer" do
+      {:ok, state} = Gravity.init(initial_update_delay: :infinity)
+      assert {:noreply, %{timer: ref}} = Gravity.handle_info(:scheduled_update, state)
+      assert is_reference(ref)
+      assert Process.read_timer(ref) > 23 * 3_600_000
+      Process.cancel_timer(ref)
+    end
+  end
+
   describe "update_sync/0 — hosts-format adlist" do
     test "parses a hosts file into exact blocklist entries" do
       {:ok, adlist} = Adlists.create(%{address: url(_p = current_port(), "/hosts")})
