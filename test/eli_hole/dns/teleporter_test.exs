@@ -304,6 +304,18 @@ defmodule EliHole.DNS.TeleporterTest do
       assert Repo.get_by(WhitelistEntry, domain: "ok.*", type: "regex")
     end
 
+    test "regex entries are trimmed but keep their case" do
+      tar =
+        build_tar([
+          {"blacklist.regex.json", Jason.encode!([%{"domain" => " ^ad\\D ", "enabled" => 1}])},
+          {"whitelist.regex.json", Jason.encode!([%{"domain" => "^ok\\S$", "enabled" => 1}])}
+        ])
+
+      assert {:ok, _} = Teleporter.import_pihole(tar)
+      assert Repo.get_by(BlocklistEntry, domain: "^ad\\D", type: "regex")
+      assert Repo.get_by(WhitelistEntry, domain: "^ok\\S$", type: "regex")
+    end
+
     test "imports providers from setupVars.conf and skips existing ip/port" do
       insert_provider("Existing", "8.8.8.8", 53)
 

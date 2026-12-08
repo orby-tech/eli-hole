@@ -13,7 +13,7 @@ import (
 )
 
 // fakeAPI is an in-memory stand-in for EliHole's /api/v1, mirroring the server
-// rules that affect plans: domains trimmed+lowercased, empty comment -> null,
+// rules that affect plans: domains normalized like the server (normalizeDomain), empty comment -> null,
 // unique (domain,type) and address, 404 on unknown ids, source set on create only.
 type fakeAPI struct {
 	mu      sync.Mutex
@@ -205,12 +205,13 @@ func (f *fakeAPI) applyAdlist(w http.ResponseWriter, a *client.Adlist, body map[
 }
 
 func (f *fakeAPI) applyEntry(w http.ResponseWriter, coll string, e *client.Entry, body map[string]any) bool {
-	if v, ok := body["domain"].(string); ok {
-		e.Domain = strings.ToLower(strings.TrimSpace(v))
-	}
 	if v, ok := body["type"].(string); ok {
 		e.Type = v
 	}
+	if v, ok := body["domain"].(string); ok {
+		e.Domain = v
+	}
+	e.Domain = normalizeDomain(e.Domain, e.Type)
 	if v, ok := body["enabled"].(bool); ok {
 		e.Enabled = v
 	}

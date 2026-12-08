@@ -33,6 +33,29 @@ defmodule EliHole.DNS.BlocklistTest do
       refute Blocklist.blocked?("tracker.com")
     end
 
+    test "regex pattern keeps its case: \\D stays non-digit (not \\d)" do
+      assert {:ok, entry} =
+               Blocklist.create_entry(%{
+                 "domain" => " ^ads\\D+\\.example\\.com$ ",
+                 "type" => "regex"
+               })
+
+      assert entry.domain == "^ads\\D+\\.example\\.com$"
+      assert Blocklist.blocked?("ads-x.example.com")
+      refute Blocklist.blocked?("ads1.example.com")
+    end
+
+    test "regex literals match case-insensitively" do
+      Blocklist.create_entry(%{"domain" => "^TRACK\\.", "type" => "regex"})
+      assert Blocklist.blocked?("track.example.com")
+      assert Blocklist.blocked?("Track.Example.com")
+    end
+
+    test "switching type re-applies the normalization rule" do
+      {:ok, entry} = Blocklist.create_entry(%{"domain" => "^A\\S+$", "type" => "regex"})
+      assert {:ok, %{domain: "^a\\s+$"}} = Blocklist.update_entry(entry, %{"type" => "exact"})
+    end
+
     test "matches regex pattern" do
       Blocklist.create_entry(%{"domain" => "^ad[sz]?\\.", "type" => "regex"})
       assert Blocklist.blocked?("ads.example.com")

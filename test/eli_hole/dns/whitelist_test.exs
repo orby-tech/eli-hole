@@ -33,6 +33,20 @@ defmodule EliHole.DNS.WhitelistTest do
       refute Whitelist.allowed?("assets.com")
     end
 
+    test "regex pattern is trimmed but not lowercased" do
+      assert {:ok, entry} =
+               Whitelist.create_entry(%{"domain" => " ^cdn\\D+\\. ", "type" => "regex"})
+
+      assert entry.domain == "^cdn\\D+\\."
+      assert Whitelist.allowed?("cdn-a.example.com")
+      refute Whitelist.allowed?("cdn1.example.com")
+    end
+
+    test "regex literals match case-insensitively" do
+      Whitelist.create_entry(%{"domain" => "^CDN\\.", "type" => "regex"})
+      assert Whitelist.allowed?("cdn.example.com")
+    end
+
     test "regex match" do
       Whitelist.create_entry(%{"domain" => "^cdn[0-9]?\\.", "type" => "regex"})
       assert Whitelist.allowed?("cdn.example.com")

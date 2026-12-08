@@ -320,6 +320,20 @@ defmodule EliHole.DNS.ClusterTest do
       assert exported.cache_ttl == 4242
     end
 
+    test "import applies the shared domain normalization (regex keeps case)" do
+      Cluster.import_config(%{
+        "blocklist_entries" => [
+          %{"domain" => "^ads\\D", "type" => "regex"},
+          %{"domain" => " Ads.Example.COM", "type" => "exact"}
+        ],
+        "whitelist_entries" => [%{"domain" => "^ok\\S$", "type" => "regex"}]
+      })
+
+      assert Repo.get_by(EliHole.DNS.BlocklistEntry, domain: "^ads\\D", type: "regex")
+      assert Repo.get_by(EliHole.DNS.BlocklistEntry, domain: "ads.example.com", type: "exact")
+      assert Repo.get_by(EliHole.DNS.WhitelistEntry, domain: "^ok\\S$", type: "regex")
+    end
+
     test "import keeps adlist ids stable across pushes and drops removed lists" do
       list = %{"address" => "https://example.com/keep.txt", "enabled" => true}
       gone = %{"address" => "https://example.com/gone.txt", "enabled" => true}

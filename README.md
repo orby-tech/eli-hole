@@ -29,7 +29,7 @@ DNS sinkhole built with Elixir and Phoenix. Like Pi-hole, but in Elixir.
 
 - **Exact match** — `ads.example.com`
 - **Wildcard match** — `*.example.com` blocks all subdomains
-- **Regex match** — `/(ads|tracking)\..*\.com/`
+- **Regex match** — `/(ads|tracking)\..*\.com/` (case-insensitive; the pattern is stored as written, only trimmed)
 - **CNAME deep inspection** — inspects the answer section of resolved responses and blocks clean-looking domains whose CNAME target points to a blocked domain (CNAME cloaking defense); whitelist still overrides
 - **Pause blocking** — temporarily disable all blocking for 1/5/15/60 minutes from the dashboard; live countdown, auto-resumes at expiry, survives a restart, whitelist/local DNS/cache unaffected
 - ETS-backed lookup for sub-millisecond blocking decisions

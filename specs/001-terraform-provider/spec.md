@@ -74,7 +74,7 @@ API is part of this work.
   `comment` (opt); computed `id`, `source`. Changing `domain`/`type` updates in place.
 - P4. No perpetual diffs. The server normalizes (`domain` downcase+trim, empty
   `comment` → null), so the provider **validates** instead of normalizing silently:
-  `domain` must be lowercase and trimmed; wildcard must start with `*.`; `comment`
+  `domain` must be trimmed and (except type regex) lowercase; wildcard must start with `*.`; `comment`
   non-empty if set; `address` must be http(s).
 - P5. Read of a deleted object (404) removes it from state (drift → recreate).
 - P6. Import: `tofu import elihole_adlist.x <id|address>`;

@@ -134,14 +134,42 @@ func testAccDomainEntry(t *testing.T, resType, list string) {
 	})
 }
 
+// Regex patterns keep their case on the server (\D must not become \d), so an
+// uppercase pattern passes validation and applies with an empty follow-up plan.
+func TestAccRegexEntryKeepsCase(t *testing.T) {
+	target := newAccTarget(t)
+	pattern := fmt.Sprintf(`^TF-%s\D+\.example\.com$`, acctest.RandString(8))
+	name := "elihole_blocked_domain.re"
+	cfg := target.providerBlock() + fmt.Sprintf("resource \"elihole_blocked_domain\" \"re\" {\n  domain = %q\n  type   = \"regex\"\n}\n", pattern)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: cfg,
+				Check:  resource.TestCheckResourceAttr(name, "domain", pattern),
+			},
+			{
+				ResourceName:      name,
+				ImportState:       true,
+				ImportStateId:     "regex:" + pattern,
+				ImportStateVerify: true,
+			},
+		},
+	})
+}
+
 func TestAccDomainEntryValidation(t *testing.T) {
 	target := newAccTarget(t)
 	cases := map[string]struct{ body, err string }{
-		"uppercase":           {`domain = "Ads.Example.com"`, `Domain is not normalized`},
-		"whitespace":          {`domain = " ads.example.com"`, `Domain is not normalized`},
-		"wildcard w/o prefix": {"domain = \"example.com\"\ntype = \"wildcard\"", `Invalid wildcard domain`},
-		"bad type":            {"domain = \"example.com\"\ntype = \"glob\"", `value must be one of`},
-		"empty comment":       {"domain = \"example.com\"\ncomment = \"\"", `string length must be at least 1`},
+		"uppercase":            {`domain = "Ads.Example.com"`, `Domain is not normalized`},
+		"whitespace":           {`domain = " ads.example.com"`, `Domain is not normalized`},
+		"regex whitespace":     {"domain = \" ^ads\\\\D\"\ntype = \"regex\"", `Domain is not normalized`},
+		"uppercase w/ exact":   {"domain = \"Ads.com\"\ntype = \"exact\"", `Domain is not normalized`},
+		"uppercase, type null": {"domain = \"Ads.com\"\ntype = null", `Domain is not normalized`},
+		"wildcard w/o prefix":  {"domain = \"example.com\"\ntype = \"wildcard\"", `Invalid wildcard domain`},
+		"bad type":             {"domain = \"example.com\"\ntype = \"glob\"", `value must be one of`},
+		"empty comment":        {"domain = \"example.com\"\ncomment = \"\"", `string length must be at least 1`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

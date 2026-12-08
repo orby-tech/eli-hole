@@ -20,6 +20,7 @@ defmodule EliHole.MCP.Tools do
     Cluster,
     ClusterManager,
     ClusterNode,
+    EntryDomain,
     Gravity,
     QueryLog,
     Whitelist,
@@ -401,17 +402,16 @@ defmodule EliHole.MCP.Tools do
     end
   end
 
-  defp normalize_domain(domain, "regex"), do: String.trim(domain)
-
-  # Wildcards are stored as "*.parent"; accept a bare parent for convenience.
+  # Shared rule (EntryDomain) so lookups match what the changeset stores.
+  # Wildcards are stored as "*.parent"; MCP accepts a bare parent for convenience.
   defp normalize_domain(domain, "wildcard") do
-    case normalize_domain(domain, "exact") do
+    case EntryDomain.normalize(domain, "wildcard") do
       "*." <> _ = d -> d
       d -> "*." <> d
     end
   end
 
-  defp normalize_domain(domain, _type), do: domain |> String.trim() |> String.downcase()
+  defp normalize_domain(domain, type), do: EntryDomain.normalize(domain, type)
 
   defp fetch_entry(schema, domain, type) do
     case Repo.one(from e in schema, where: e.domain == ^domain and e.type == ^type) do

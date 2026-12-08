@@ -22,6 +22,7 @@ This is a DNS sinkhole web application (Pi-hole analog) built with the Phoenix w
 - `lib/eli_hole/dns/query_log_entry.ex` — QueryLogEntry Ecto schema (`query_logs` table; `queried_at` is the durable timestamp).
 - `lib/eli_hole/dns/whitelist.ex` — Whitelist GenServer: ETS allowlist (`allowed?/1` bypasses blocklist), CRUD, bulk import
 - `lib/eli_hole/dns/whitelist_entry.ex` — WhitelistEntry Ecto schema (exact/wildcard/regex)
+- `lib/eli_hole/dns/entry_domain.ex` — single domain-normalization rule for blocklist/whitelist entries, used by every write path (changesets → UI/REST/MCP, teleporter import, cluster sync): exact/wildcard trimmed + lowercased, regex **only trimmed** (lowercasing turns `\D` into `\d`); `compile_regex/1` compiles patterns caseless for the ETS caches. Regex rows lowercased before #794 can't be restored automatically — fix them by hand
 - `lib/eli_hole/dns/pause_control.ex` — PauseControl GenServer: global "pause blocking for N minutes". ETS-cached `paused_until` unix deadline (hot path: `Resolver.blocked_domain?/1` short-circuits to not-blocked when `paused?/0`), persisted to `dns_settings` (key `pause_until`, survives restart mid-pause), PubSub `dns:pause`, auto-resume timer at expiry; `remaining/0` self-heals to 0 once the deadline passes. Whitelist/local DNS/cache unaffected. Controlled from the dashboard.
 - `lib/eli_hole/dns/adlist.ex` — Adlist Ecto schema (subscription URLs)
 - `lib/eli_hole/dns/adlists.ex` — Adlist CRUD context

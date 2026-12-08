@@ -10,6 +10,7 @@ defmodule EliHole.DNS.Whitelist do
 
   alias EliHole.Repo
   alias EliHole.DNS.Blocklist
+  alias EliHole.DNS.EntryDomain
   alias EliHole.DNS.WhitelistEntry
 
   require Logger
@@ -283,7 +284,7 @@ defmodule EliHole.DNS.Whitelist do
             regexes
 
           "regex" ->
-            case Regex.compile(entry.domain) do
+            case EntryDomain.compile_regex(entry.domain) do
               {:ok, regex} -> [regex | regexes]
               {:error, _} -> regexes
             end

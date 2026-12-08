@@ -6,29 +6,51 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// normalizedDomain rejects values the server would rewrite (it trims and
-// lowercases every domain, regex patterns included). Silently accepting them
-// would make every plan show a diff, so fail at validate time instead.
+// normalizeDomain mirrors the server rule (EliHole.DNS.EntryDomain): every
+// domain is trimmed; exact/wildcard domains are also lowercased, regex patterns
+// are not (lowercasing would turn \D into \d).
+func normalizeDomain(domain, typ string) string {
+	d := strings.TrimSpace(domain)
+	if typ == "regex" {
+		return d
+	}
+	return strings.ToLower(d)
+}
+
+// normalizedDomain rejects values the server would rewrite. Silently accepting
+// them would make every plan show a diff, so fail at validate time instead.
+// The rule depends on the sibling `type` attribute (null = default "exact").
 type normalizedDomain struct{}
 
 func (normalizedDomain) Description(context.Context) string {
-	return "must be lowercase without surrounding whitespace"
+	return "must be trimmed; lowercase unless type is regex"
 }
 
 func (v normalizedDomain) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
 
-func (normalizedDomain) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+func (normalizedDomain) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
 	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
 		return
 	}
+	var typ types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("type"), &typ)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	s := req.ConfigValue.ValueString()
-	if want := strings.ToLower(strings.TrimSpace(s)); s != want {
+	want := normalizeDomain(s, typ.ValueString())
+	if typ.IsUnknown() {
+		// Type known only at apply: enforce the part common to every type.
+		want = strings.TrimSpace(s)
+	}
+	if s != want {
 		resp.Diagnostics.AddAttributeError(req.Path, "Domain is not normalized",
-			fmt.Sprintf("EliHole stores domains trimmed and lowercased; use %q instead of %q. "+
-				"Regex patterns are lowercased too, so write them in lowercase (e.g. [0-9] instead of \\d is fine, \\D is not).", want, s))
+			fmt.Sprintf("EliHole stores domains trimmed, and lowercased unless type = \"regex\"; use %q instead of %q.", want, s))
 	}
 }
 

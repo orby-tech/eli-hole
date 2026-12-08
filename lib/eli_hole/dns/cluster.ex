@@ -7,6 +7,7 @@ defmodule EliHole.DNS.Cluster do
     Adlist,
     BlocklistEntry,
     ClusterNode,
+    EntryDomain,
     Adlists,
     Blocklist,
     LocalDNS,
@@ -227,9 +228,11 @@ defmodule EliHole.DNS.Cluster do
 
     rows =
       Enum.map(entries, fn e ->
+        type = e["type"] || "exact"
+
         %{
-          domain: e["domain"],
-          type: e["type"] || "exact",
+          domain: EntryDomain.normalize(e["domain"], type),
+          type: type,
           source: e["source"] || "cluster_sync",
           enabled: true,
           comment: e["comment"],
@@ -255,9 +258,11 @@ defmodule EliHole.DNS.Cluster do
 
     rows =
       Enum.map(entries, fn e ->
+        type = e["type"] || "exact"
+
         %{
-          domain: e["domain"],
-          type: e["type"] || "exact",
+          domain: EntryDomain.normalize(e["domain"], type),
+          type: type,
           source: e["source"] || "cluster_sync",
           enabled: true,
           comment: e["comment"],

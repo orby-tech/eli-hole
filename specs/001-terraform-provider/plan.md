@@ -51,7 +51,7 @@ terraform-provider/
 
 - Server-side normalization vs. plan consistency → validators reject non-normalized
   input (spec P4).
-- Changeset downcases regex patterns too (`\D` → `\d`): validator forces lowercase
-  input, so users see it at plan time instead of a silent semantic change. Fixing the
-  changeset for regex is a separate bug (inbox task).
+- ~~Changeset downcases regex patterns too (`\D` → `\d`)~~ — fixed (task #794):
+  regex patterns are only trimmed (`EliHole.DNS.EntryDomain`), the validator lowercases
+  only exact/wildcard.
 - Concurrent agent in the repo: work in worktree `task/6`, test DB `eli_hole_test_db6`.

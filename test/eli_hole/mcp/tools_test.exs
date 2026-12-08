@@ -150,6 +150,16 @@ defmodule EliHole.MCP.ToolsTest do
       refute Whitelist.allowed?("sub.example.org")
     end
 
+    test "regex entries keep their case through block/unblock" do
+      args = %{"domain" => " ^ads\\D+\\. ", "type" => "regex"}
+      assert {:ok, _} = Tools.call("block_domain", args)
+      assert Blocklist.blocked?("ads-x.example.com")
+      refute Blocklist.blocked?("ads1.example.com")
+
+      assert {:ok, _} = Tools.call("unblock_domain", args)
+      refute Blocklist.blocked?("ads-x.example.com")
+    end
+
     test "unblock_domain refuses gravity entries" do
       {:ok, _} =
         Blocklist.create_entry(%{domain: "tracker.test", type: "exact", source: "gravity:1"})

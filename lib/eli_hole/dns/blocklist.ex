@@ -5,6 +5,7 @@ defmodule EliHole.DNS.Blocklist do
 
   alias EliHole.Repo
   alias EliHole.DNS.BlocklistEntry
+  alias EliHole.DNS.EntryDomain
 
   require Logger
 
@@ -327,7 +328,7 @@ defmodule EliHole.DNS.Blocklist do
           {[{domain, true} | ex], wc, re}
 
         {"regex", pattern}, {ex, wc, re} ->
-          case Regex.compile(pattern) do
+          case EntryDomain.compile_regex(pattern) do
             {:ok, regex} -> {ex, wc, [regex | re]}
             {:error, _} -> {ex, wc, re}
           end

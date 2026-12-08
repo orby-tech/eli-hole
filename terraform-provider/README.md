@@ -43,8 +43,9 @@ provider "elihole" {
 
 Rules, checked at plan time so the plan never keeps showing a diff:
 
-- `domain` must be lowercase with no surrounding whitespace, because the server stores it
-  that way. This applies to regex patterns too, so write `[0-9]`, not `\D`.
+- `domain` must have no surrounding whitespace and, for `exact`/`wildcard`, be lowercase,
+  because the server stores it that way. Regex patterns keep their case (`\D` stays `\D`)
+  and match case-insensitively.
 - Wildcards are written as `*.parent`. They match subdomains of `parent`.
 - `comment`, when set, must not be empty. Leave it out to have no comment.
 - Changing `domain` or `type` updates the entry in place, and its id stays the same.

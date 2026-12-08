@@ -6,6 +6,7 @@ defmodule EliHole.DNS.Teleporter do
   alias EliHole.DNS.{
     Adlists,
     BlocklistEntry,
+    EntryDomain,
     LocalDNS,
     LocalRecord,
     Provider,
@@ -208,7 +209,7 @@ defmodule EliHole.DNS.Teleporter do
       |> Enum.filter(&(&1["enabled"] == 1))
       |> Enum.map(fn item ->
         %{
-          domain: String.downcase(item["domain"]),
+          domain: EntryDomain.normalize(item["domain"], "exact"),
           type: "exact",
           source: "pihole_import",
           enabled: true,
@@ -225,7 +226,7 @@ defmodule EliHole.DNS.Teleporter do
       |> Enum.filter(&(&1["enabled"] == 1))
       |> Enum.map(fn item ->
         %{
-          domain: item["domain"],
+          domain: EntryDomain.normalize(item["domain"], "regex"),
           type: "regex",
           source: "pihole_import",
           enabled: true,
@@ -256,7 +257,7 @@ defmodule EliHole.DNS.Teleporter do
       |> Enum.filter(&(&1["enabled"] == 1))
       |> Enum.map(fn item ->
         %{
-          domain: String.downcase(item["domain"]),
+          domain: EntryDomain.normalize(item["domain"], "exact"),
           type: "exact",
           source: "pihole_import",
           enabled: true,
@@ -273,7 +274,7 @@ defmodule EliHole.DNS.Teleporter do
       |> Enum.filter(&(&1["enabled"] == 1))
       |> Enum.map(fn item ->
         %{
-          domain: item["domain"],
+          domain: EntryDomain.normalize(item["domain"], "regex"),
           type: "regex",
           source: "pihole_import",
           enabled: true,

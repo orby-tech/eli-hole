@@ -80,6 +80,16 @@ defmodule EliHoleWeb.API.EntryControllerTest do
         assert length(list) == 2
       end
 
+      test "regex patterns keep their case end-to-end", %{conn: conn} do
+        assert %{"domain" => "^ads\\D+\\.example\\.com$", "type" => "regex"} =
+                 conn
+                 |> api(:post, @path, %{domain: " ^ads\\D+\\.example\\.com$ ", type: "regex"})
+                 |> json_response(201)
+
+        assert apply(@context, @predicate, ["ads-x.example.com"])
+        refute apply(@context, @predicate, ["ads1.example.com"])
+      end
+
       test "validation and uniqueness errors are 422", %{conn: conn} do
         assert %{"errors" => %{"type" => _}} =
                  conn

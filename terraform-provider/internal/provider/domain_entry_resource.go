@@ -82,7 +82,8 @@ func (r *domainEntryResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"domain": schema.StringAttribute{
 				Required: true,
 				Description: "Domain (type=exact), `*.parent` (type=wildcard, matches subdomains) or a regex (type=regex). " +
-					"Must be lowercase and trimmed. Unique together with type.",
+					"Must be trimmed and, unless type is regex, lowercase (regex patterns keep their case and match case-insensitively). " +
+					"Unique together with type.",
 				Validators: []validator.String{normalizedDomain{}},
 			},
 			"type": schema.StringAttribute{
