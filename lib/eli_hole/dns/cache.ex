@@ -112,6 +112,18 @@ defmodule EliHole.DNS.Cache do
     end
   end
 
+  @doc """
+  Canonical upstream string: `ip:port` for IPv4, `[ip]:port` for IPv6 (the
+  brackets keep the port unambiguous, so the string round-trips through
+  `parse_upstream/1` — cluster replication and the REST API rely on that).
+  """
+  def format_upstream({ip, port}) when tuple_size(ip) == 8 do
+    case :inet.ntoa(ip) do
+      {:error, _} -> "#{inspect(ip)}:#{port}"
+      charlist -> "[#{charlist}]:#{port}"
+    end
+  end
+
   def format_upstream({ip, port}) when is_tuple(ip) do
     case :inet.ntoa(ip) do
       {:error, _} -> "#{inspect(ip)}:#{port}"
@@ -122,24 +134,36 @@ defmodule EliHole.DNS.Cache do
   def format_upstream({ip, port}) when is_binary(ip), do: "#{ip}:#{port}"
   def format_upstream(other), do: inspect(other)
 
-  def parse_upstream(str) do
-    case String.split(String.trim(str), ":") do
-      [ip_str, port_str] ->
-        with {:ok, ip} <- :inet.parse_address(String.to_charlist(ip_str)),
-             {port, _} <- Integer.parse(port_str) do
-          {:ok, {ip, port}}
-        else
-          _ -> {:error, :invalid}
-        end
+  @doc """
+  Parse `ip`, `ip:port`, `[ipv6]`, `[ipv6]:port` or a bare IPv6 address
+  (port 53 when omitted). Port must be 1..65535.
+  """
+  def parse_upstream(str) when is_binary(str) do
+    trimmed = String.trim(str)
 
-      [ip_str] ->
-        case :inet.parse_address(String.to_charlist(ip_str)) do
-          {:ok, ip} -> {:ok, {ip, 53}}
-          _ -> {:error, :invalid}
-        end
+    case Regex.run(~r/\A\[([^\]]+)\](?::(\d+))?\z/, trimmed) do
+      [_, ip_str, port_str] -> build_upstream(ip_str, port_str, &:inet.parse_ipv6strict_address/1)
+      [_, ip_str] -> build_upstream(ip_str, "53", &:inet.parse_ipv6strict_address/1)
+      nil -> parse_unbracketed(trimmed)
+    end
+  end
 
-      _ ->
-        {:error, :invalid}
+  def parse_upstream(_), do: {:error, :invalid}
+
+  defp parse_unbracketed(str) do
+    case String.split(str, ":") do
+      [ip_str] -> build_upstream(ip_str, "53", &:inet.parse_ipv4strict_address/1)
+      [ip_str, port_str] -> build_upstream(ip_str, port_str, &:inet.parse_ipv4strict_address/1)
+      _ -> build_upstream(str, "53", &:inet.parse_ipv6strict_address/1)
+    end
+  end
+
+  defp build_upstream(ip_str, port_str, parser) do
+    with {:ok, ip} <- parser.(String.to_charlist(ip_str)),
+         {port, ""} when port in 1..65_535 <- Integer.parse(port_str) do
+      {:ok, {ip, port}}
+    else
+      _ -> {:error, :invalid}
     end
   end
 

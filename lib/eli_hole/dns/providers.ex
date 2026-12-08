@@ -13,7 +13,7 @@ defmodule EliHole.DNS.Providers do
 
   def list_all do
     Provider
-    |> order_by(:position)
+    |> order_by([:position, :id])
     |> Repo.all()
   end
 
@@ -36,6 +36,51 @@ defmodule EliHole.DNS.Providers do
 
   def delete(%Provider{} = provider) do
     Repo.delete(provider)
+  end
+
+  @doc """
+  Make the provider table exactly `upstreams` (a non-empty, duplicate-free list
+  of `{ip_tuple, port}`), in that order and all enabled. Existing rows are
+  matched by parsed address (names kept, ip rewritten canonically); rows not
+  in the list are deleted. Callers reload the cache via
+  `Cache.load_upstreams_from_db/0` afterwards.
+  """
+  def replace_all([_ | _] = upstreams) do
+    Repo.transaction(fn ->
+      {by_key, extra} =
+        Enum.reduce(list_all(), {%{}, []}, fn p, {acc, extra} ->
+          key = Provider.to_tuple(p)
+
+          if Map.has_key?(acc, key),
+            do: {acc, [p | extra]},
+            else: {Map.put(acc, key, p), extra}
+        end)
+
+      wanted = MapSet.new(upstreams)
+      stale = for {key, p} <- by_key, not MapSet.member?(wanted, key), do: p
+      Enum.each(stale ++ extra, &Repo.delete!/1)
+
+      upstreams
+      |> Enum.with_index(1)
+      |> Enum.each(fn {{ip, port} = key, position} ->
+        attrs = %{
+          "ip" => to_string(:inet.ntoa(ip)),
+          "port" => port,
+          "position" => position,
+          "enabled" => true
+        }
+
+        (Map.get(by_key, key) || %Provider{})
+        |> Provider.changeset(attrs)
+        |> Repo.insert_or_update!()
+      end)
+    end)
+  end
+
+  @doc "True when the table already holds exactly `upstreams`, in order, all enabled."
+  def same_as?(upstreams) when is_list(upstreams) do
+    rows = list_all()
+    Enum.all?(rows, & &1.enabled) and Enum.map(rows, &Provider.to_tuple/1) == upstreams
   end
 
   def to_tuples(providers) do

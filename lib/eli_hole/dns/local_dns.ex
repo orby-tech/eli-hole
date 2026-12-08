@@ -51,6 +51,31 @@ defmodule EliHole.DNS.LocalDNS do
 
   def get_record!(id), do: Repo.get!(LocalRecord, id)
 
+  @doc "Record by id, or `nil`."
+  def get_record(id), do: Repo.get(LocalRecord, id)
+
+  @doc """
+  All records (REST API), oldest first, optionally filtered by exact `domain`
+  (normalized like the changeset) and `type` (A/AAAA/CNAME).
+  """
+  def list_filtered(filters) do
+    LocalRecord
+    |> maybe_filter(:domain, normalize_filter(filters["domain"]))
+    |> maybe_filter(:record_type, filters["type"])
+    |> order_by(asc: :inserted_at, asc: :id)
+    |> Repo.all()
+  end
+
+  defp normalize_filter(domain) when is_binary(domain),
+    do: domain |> String.trim() |> String.downcase()
+
+  defp normalize_filter(_), do: nil
+
+  defp maybe_filter(query, field, value) when is_binary(value) and value != "",
+    do: where(query, [r], field(r, ^field) == ^value)
+
+  defp maybe_filter(query, _field, _value), do: query
+
   def create_record(attrs) do
     result =
       %LocalRecord{}

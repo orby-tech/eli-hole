@@ -33,7 +33,26 @@ resource "elihole_allowed_domain" "analytics" {
   comment = "needed for GA dashboards"
 }
 
+resource "elihole_local_dns_record" "nas" {
+  domain = "nas.lan"
+  target = "192.168.1.10" # type defaults to "A"
+}
+
+resource "elihole_local_dns_record" "files" {
+  domain = "files.lan"
+  type   = "CNAME"
+  target = "nas.lan"
+}
+
+# Singleton. Destroy leaves the instance's settings unchanged (state only).
+resource "elihole_settings" "this" {
+  upstreams = ["1.1.1.1:53", "1.0.0.1:53", "[2606:4700:4700::1111]:53"]
+  cache_ttl = 300
+}
+
 # Import existing objects:
 #   tofu import elihole_adlist.stevenblack https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
 #   tofu import elihole_blocked_domain.tracker 'wildcard:*.tracker.example'
 #   tofu import elihole_allowed_domain.analytics 42
+#   tofu import elihole_local_dns_record.nas A:nas.lan
+#   tofu import elihole_settings.this settings

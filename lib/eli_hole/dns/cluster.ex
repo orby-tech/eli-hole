@@ -309,7 +309,11 @@ defmodule EliHole.DNS.Cluster do
 
   defp import_upstreams(upstreams) when is_list(upstreams) do
     parsed =
-      Enum.flat_map(upstreams, fn str ->
+      upstreams
+      # A master on an older build exports IPv6 unbracketed ("2001:db8::1:53"):
+      # the port is ambiguous, so drop it rather than misread it as an address.
+      |> Enum.reject(&(is_binary(&1) and bare_ipv6?(&1)))
+      |> Enum.flat_map(fn str ->
         case Cache.parse_upstream(str) do
           {:ok, tuple} -> [tuple]
           _ -> []
@@ -317,6 +321,11 @@ defmodule EliHole.DNS.Cluster do
       end)
 
     if parsed != [], do: Cache.set_upstreams(parsed)
+  end
+
+  defp bare_ipv6?(str) do
+    trimmed = String.trim(str)
+    not String.starts_with?(trimmed, "[") and length(String.split(trimmed, ":")) > 2
   end
 
   defp import_cache_ttl(nil), do: :ok

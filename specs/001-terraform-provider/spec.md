@@ -1,7 +1,7 @@
 # 001 — Terraform/OpenTofu provider for EliHole
 
 Vikunja: #6 «Провайдер терраформа» (проект «программные задачи/eli-hole»).
-Status: MVP implemented (T01–T10); follow-ups T11–T13 open.
+Status: MVP implemented (T01–T10), T12 done (local DNS + settings, Vikunja #791); follow-ups T11, T13 open.
 
 ## Context
 
@@ -30,7 +30,7 @@ API is part of this work.
 ## Non-goals (MVP)
 
 - Cluster nodes resource (`elihole_cluster_node`) — follow-up (T-task left open).
-- Local DNS records, upstreams/settings, data sources — follow-ups.
+- Data sources — follow-up. (Local DNS records and replicated settings: added in T12, see below.)
 - Publishing to the public OpenTofu/Terraform registry.
 - Managing gravity-sourced blocklist entries (they come from adlists).
 
@@ -82,6 +82,42 @@ API is part of this work.
   `wildcard:*.tracker.io`).
 - P7. Errors from 409/422 surface the server message as a diagnostic.
 
+### T12 — local DNS records and settings (Vikunja #791)
+
+- R9. `GET/POST /api/v1/local-dns`, `GET/PATCH/DELETE /api/v1/local-dns/:id`. JSON:
+  `id, domain, type, target, enabled, comment, inserted_at, updated_at`; API field `type`
+  maps to the schema's `record_type` (`A`|`AAAA`|`CNAME`, default `A`); 422 errors use the
+  API name `type`. List filters `domain` (normalized like the changeset) and `type`.
+  Server rules: `domain` trimmed + lowercased; `target` stored verbatim, checked against
+  the type (IPv4 / IPv6 / `[a-zA-Z0-9._-]+`); `(domain, type)` unique → 422. Writes via
+  `LocalDNS` (ETS reload + PubSub → cluster push). Slave writes → 409.
+- R10. `GET /api/v1/settings`, `PATCH|PUT /api/v1/settings` — singleton
+  `{"upstreams": [...], "cache_ttl": n}`. Only keys present in the body change; one invalid
+  key rejects the whole request (422, nothing applied). `upstreams` = non-empty,
+  duplicate-free, ordered list replacing the whole `dns_providers` table (rows matched by
+  address keep their name; all enabled; position = list order), then the cache reloads and
+  flushes exactly like a UI edit. Input accepts `ip`, `ip:port`, `[ipv6]`, `[ipv6]:port`,
+  bare IPv6; output is canonical `ip:port` / `[ipv6]:port`. `cache_ttl` integer ≥ 0.
+  Unchanged values are a no-op (no broadcast → no cluster push). Slave writes → 409.
+  Read returns the **effective** values (`Cache` ETS), i.e. what the master replicates.
+- R11. Settings scope = **only what the master replicates** (`Cluster.export_config`:
+  upstreams, cache TTL). Not in the API/provider, because a slave never receives them and
+  each node keeps its own: DNSSEC enforce (`DNSSEC.Config`), rate limit
+  (`RateLimiter` enabled/limit), pause (`PauseControl`), plus actions (cache flush, gravity
+  run, query-log clear). Managing those per node would need a provider per node — out of
+  scope until asked.
+- P8. `elihole_local_dns_record`: `domain` (req; trimmed + lowercase validator), `type`
+  (opt, default `A`, one of A|AAAA|CNAME), `target` (req; validated against `type` in
+  `ValidateConfig`, Go `netip` for A/AAAA, server regex for CNAME), `enabled` (default
+  true), `comment` (non-empty if set); computed `id`. Domain/type/target change in place.
+  Import: id or `<type>:<domain>` (`A:nas.lan`).
+- P9. `elihole_settings` (singleton): `upstreams` (list, optional+computed, ≥ 1, unique,
+  each canonical `ip:port`/`[ipv6]:port` — the validator rejects anything the server would
+  print differently: missing port, non-compressed/uppercase IPv6, port 0, zones, deprecated
+  IPv4-compatible `::a.b.c.d` (Erlang and Go print it differently)), `cache_ttl` (int,
+  optional+computed, ≥ 0). Omitted attributes keep the server value
+  (`UseStateForUnknown`, not sent in PATCH). Create = adopt + PATCH. Import id `settings`.
+
 ## Decisions
 
 - **Stack**: Go + `terraform-plugin-framework` (protocol 6; SDKv2 is maintenance-mode).
@@ -94,6 +130,17 @@ API is part of this work.
   dev loop via `dev_overrides`. Hooking into `/home/a/infra/terraform` is a follow-up.
 - **Auth key**: dedicated `API_KEY` with fallback to `MCP_API_KEY` (no extra secret
   needed on existing masters; can be split later without breaking the provider).
+- **Settings delete = remove from state only** (T12). Settings always exist; "reset to
+  defaults" would mean falling back to the built-in `DNS_UPSTREAMS` (Google) and TTL 300 —
+  a silent reroute of every DNS query (and a privacy change) on `tofu destroy` or on a
+  refactor that drops the resource. Destroy emits a warning diagnostic and leaves the
+  instance untouched; to change values, change them in HCL.
+- **Upstream string format** (T12): `[ipv6]:port` with brackets. Before, `Cache.format_upstream`
+  produced `2001:db8::1:53`, which `parse_upstream` could not read back, so IPv6 upstreams
+  were silently dropped by cluster replication. Fixed in the same change; an older slave
+  still drops IPv6 upstreams (as before), and a new slave drops the ambiguous unbracketed
+  IPv6 an older master sends (`Cluster.import_upstreams`) instead of misreading the port.
+  IPv4 is unchanged.
 - **REST, not MCP**: MCP has no read-by-id and is keyed by domain, which can't support
   in-place updates or drift detection.
 
@@ -102,4 +149,5 @@ API is part of this work.
 - `make precommit` green (format, credo, sobelow, full suite incl. new API tests).
 - `cd terraform-provider && go vet ./... && go test ./...` green; acceptance suite
   (`TF_ACC=1`) green against the fake API; create → no-op plan → update → import →
-  destroy covered for all three resources.
+  destroy covered for every resource (T12: also run against a local instance via
+  `ELIHOLE_ENDPOINT`).

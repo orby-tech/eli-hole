@@ -232,3 +232,87 @@ func (c *Client) FindEntry(ctx context.Context, list, entryType, domain string) 
 	}
 	return &out.Data[0], nil
 }
+
+// --- local DNS records ---
+
+// LocalRecord mirrors a local DNS record (API field "type" = A | AAAA | CNAME).
+type LocalRecord struct {
+	ID      int64   `json:"id"`
+	Domain  string  `json:"domain"`
+	Type    string  `json:"type"`
+	Target  string  `json:"target"`
+	Enabled bool    `json:"enabled"`
+	Comment *string `json:"comment"`
+}
+
+// LocalRecordInput is the writable part of a local DNS record. All fields are
+// always sent so that unsetting a comment in HCL clears it on the server.
+type LocalRecordInput struct {
+	Domain  string  `json:"domain"`
+	Type    string  `json:"type"`
+	Target  string  `json:"target"`
+	Enabled bool    `json:"enabled"`
+	Comment *string `json:"comment"`
+}
+
+const localDNSPath = "/api/v1/local-dns"
+
+func (c *Client) CreateLocalRecord(ctx context.Context, in LocalRecordInput) (*LocalRecord, error) {
+	var out LocalRecord
+	return &out, c.do(ctx, http.MethodPost, localDNSPath, in, &out)
+}
+
+func (c *Client) GetLocalRecord(ctx context.Context, id int64) (*LocalRecord, error) {
+	var out LocalRecord
+	return &out, c.do(ctx, http.MethodGet, fmt.Sprintf("%s/%d", localDNSPath, id), nil, &out)
+}
+
+func (c *Client) UpdateLocalRecord(ctx context.Context, id int64, in LocalRecordInput) (*LocalRecord, error) {
+	var out LocalRecord
+	return &out, c.do(ctx, http.MethodPatch, fmt.Sprintf("%s/%d", localDNSPath, id), in, &out)
+}
+
+func (c *Client) DeleteLocalRecord(ctx context.Context, id int64) error {
+	return c.do(ctx, http.MethodDelete, fmt.Sprintf("%s/%d", localDNSPath, id), nil, nil)
+}
+
+// FindLocalRecord returns the record with this exact type and domain, or a 404 APIError.
+func (c *Client) FindLocalRecord(ctx context.Context, recordType, domain string) (*LocalRecord, error) {
+	var out struct {
+		Data []LocalRecord `json:"data"`
+	}
+	q := url.Values{"domain": {domain}, "type": {recordType}}
+	if err := c.do(ctx, http.MethodGet, localDNSPath+"?"+q.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	if len(out.Data) == 0 {
+		return nil, &APIError{Status: http.StatusNotFound, Message: fmt.Sprintf("no local DNS %s record for %s", recordType, domain)}
+	}
+	return &out.Data[0], nil
+}
+
+// --- settings (singleton) ---
+
+// Settings are the replicated DNS settings: ordered upstreams and cache TTL.
+type Settings struct {
+	Upstreams []string `json:"upstreams"`
+	CacheTTL  int64    `json:"cache_ttl"`
+}
+
+// SettingsInput is a partial update: nil fields are left unchanged.
+type SettingsInput struct {
+	Upstreams []string `json:"upstreams,omitempty"`
+	CacheTTL  *int64   `json:"cache_ttl,omitempty"`
+}
+
+const settingsPath = "/api/v1/settings"
+
+func (c *Client) GetSettings(ctx context.Context) (*Settings, error) {
+	var out Settings
+	return &out, c.do(ctx, http.MethodGet, settingsPath, nil, &out)
+}
+
+func (c *Client) UpdateSettings(ctx context.Context, in SettingsInput) (*Settings, error) {
+	var out Settings
+	return &out, c.do(ctx, http.MethodPatch, settingsPath, in, &out)
+}

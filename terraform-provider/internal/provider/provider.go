@@ -110,6 +110,8 @@ func (p *eliholeProvider) Resources(_ context.Context) []func() resource.Resourc
 		NewAdlistResource,
 		NewBlockedDomainResource,
 		NewAllowedDomainResource,
+		NewLocalDNSRecordResource,
+		NewSettingsResource,
 	}
 }
 

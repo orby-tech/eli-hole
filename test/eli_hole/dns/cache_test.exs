@@ -121,6 +121,28 @@ defmodule EliHole.DNS.CacheTest do
     test "returns error for multiple colons" do
       assert {:error, :invalid} = Cache.parse_upstream("1:2:3:4")
     end
+
+    test "parses IPv6, bracketed with port or bare" do
+      assert {:ok, {{0x2001, 0xDB8, 0, 0, 0, 0, 0, 1}, 5353}} =
+               Cache.parse_upstream("[2001:db8::1]:5353")
+
+      assert {:ok, {{0x2001, 0xDB8, 0, 0, 0, 0, 0, 1}, 53}} =
+               Cache.parse_upstream("[2001:db8::1]")
+
+      assert {:ok, {{0x2001, 0xDB8, 0, 0, 0, 0, 0, 1}, 53}} = Cache.parse_upstream("2001:db8::1")
+    end
+
+    test "rejects out-of-range or garbage ports" do
+      for bad <- ["8.8.8.8:0", "8.8.8.8:65536", "8.8.8.8:53x", "[::1]:", "[1.2.3.4]:53"] do
+        assert {:error, :invalid} = Cache.parse_upstream(bad), bad
+      end
+    end
+
+    test "IPv6 upstreams round-trip through format_upstream/1" do
+      upstream = {{0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111}, 53}
+      assert Cache.format_upstream(upstream) == "[2606:4700:4700::1111]:53"
+      assert {:ok, ^upstream} = Cache.parse_upstream(Cache.format_upstream(upstream))
+    end
   end
 
   describe "format_upstream/1" do

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -14,29 +15,47 @@ import (
 
 // fakeAPI is an in-memory stand-in for EliHole's /api/v1, mirroring the server
 // rules that affect plans: domains normalized like the server (normalizeDomain), empty comment -> null,
-// unique (domain,type) and address, 404 on unknown ids, source set on create only.
+// unique (domain,type) and address, 404 on unknown ids, source set on create only,
+// local DNS domains lowercased, settings as a partially-updatable singleton that
+// reads upstreams back in canonical form.
 type fakeAPI struct {
-	mu      sync.Mutex
-	key     string
-	nextID  int64
-	adlists map[int64]*client.Adlist
-	entries map[string]map[int64]*client.Entry
+	mu       sync.Mutex
+	key      string
+	nextID   int64
+	adlists  map[int64]*client.Adlist
+	entries  map[string]map[int64]*client.Entry
+	records  map[int64]*client.LocalRecord
+	settings client.Settings
 }
 
 func newFakeAPI(key string) *httptest.Server {
 	f := &fakeAPI{
-		key:     key,
-		adlists: map[int64]*client.Adlist{},
-		entries: map[string]map[int64]*client.Entry{client.Blocklist: {}, client.Whitelist: {}},
+		key:      key,
+		adlists:  map[int64]*client.Adlist{},
+		entries:  map[string]map[int64]*client.Entry{client.Blocklist: {}, client.Whitelist: {}},
+		records:  map[int64]*client.LocalRecord{},
+		settings: client.Settings{Upstreams: []string{"8.8.8.8:53", "8.8.4.4:53"}, CacheTTL: 300},
 	}
 	return httptest.NewServer(f)
 }
 
-var idPath = regexp.MustCompile(`^/api/v1/(adlists|blocklist|whitelist)(?:/([^/]+))?$`)
+var idPath = regexp.MustCompile(`^/api/v1/(adlists|blocklist|whitelist|local-dns)(?:/([^/]+))?$`)
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer "+f.key {
 		writeJSON(w, 401, map[string]any{"error": "unauthorized"})
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var body map[string]any
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+
+	if r.URL.Path == "/api/v1/settings" {
+		f.serveSettings(w, r.Method, body)
 		return
 	}
 	m := idPath.FindStringSubmatch(r.URL.Path)
@@ -44,13 +63,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 404, map[string]any{"error": "not found"})
 		return
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
 	coll, rawID := m[1], m[2]
-	var body map[string]any
-	if r.Body != nil {
-		_ = json.NewDecoder(r.Body).Decode(&body)
+	if coll == "local-dns" {
+		f.serveLocalDNS(w, r, rawID, body)
+		return
 	}
 
 	if rawID == "" {
@@ -229,6 +245,134 @@ func (f *fakeAPI) applyEntry(w http.ResponseWriter, coll string, e *client.Entry
 		}
 	}
 	return true
+}
+
+func (f *fakeAPI) serveLocalDNS(w http.ResponseWriter, r *http.Request, rawID string, body map[string]any) {
+	if rawID == "" {
+		switch r.Method {
+		case http.MethodGet:
+			q := r.URL.Query()
+			data := []any{}
+			domain := strings.ToLower(strings.TrimSpace(q.Get("domain")))
+			for _, rec := range f.records {
+				if (domain == "" || domain == rec.Domain) && (q.Get("type") == "" || q.Get("type") == rec.Type) {
+					data = append(data, rec)
+				}
+			}
+			writeJSON(w, 200, map[string]any{"data": data})
+		case http.MethodPost:
+			f.nextID++
+			rec := &client.LocalRecord{ID: f.nextID, Type: "A", Enabled: true}
+			if f.applyLocalRecord(w, rec, body) {
+				f.records[rec.ID] = rec
+				writeJSON(w, 201, rec)
+			}
+		default:
+			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		}
+		return
+	}
+	id, _ := strconv.ParseInt(rawID, 10, 64)
+	rec, ok := f.records[id]
+	if !ok {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, 200, rec)
+	case http.MethodPatch:
+		cp := *rec
+		if f.applyLocalRecord(w, &cp, body) {
+			*rec = cp
+			writeJSON(w, 200, rec)
+		}
+	case http.MethodDelete:
+		delete(f.records, id)
+		w.WriteHeader(204)
+	default:
+		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+	}
+}
+
+func (f *fakeAPI) applyLocalRecord(w http.ResponseWriter, rec *client.LocalRecord, body map[string]any) bool {
+	if v, ok := body["domain"].(string); ok {
+		rec.Domain = strings.ToLower(strings.TrimSpace(v))
+	}
+	if v, ok := body["type"].(string); ok {
+		rec.Type = v
+	}
+	if v, ok := body["target"].(string); ok {
+		rec.Target = v
+	}
+	if v, ok := body["enabled"].(bool); ok {
+		rec.Enabled = v
+	}
+	if v, ok := body["comment"]; ok {
+		rec.Comment = commentValue(v)
+	}
+	if !validLocalRecordType(rec.Type) {
+		writeJSON(w, 422, map[string]any{"errors": map[string][]string{"type": {"is invalid"}}})
+		return false
+	}
+	if msg := localRecordTargetError(rec.Type, rec.Target); msg != "" {
+		writeJSON(w, 422, map[string]any{"errors": map[string][]string{"target": {msg}}})
+		return false
+	}
+	for _, other := range f.records {
+		if other.ID != rec.ID && other.Domain == rec.Domain && other.Type == rec.Type {
+			writeJSON(w, 422, map[string]any{"errors": map[string][]string{"domain": {"has already been taken"}}})
+			return false
+		}
+	}
+	return true
+}
+
+// serveSettings: GET returns the singleton; PATCH/PUT change the keys present.
+// Like the server, loose upstreams ("1.1.1.1") are accepted and read back canonical.
+func (f *fakeAPI) serveSettings(w http.ResponseWriter, method string, body map[string]any) {
+	switch method {
+	case http.MethodGet:
+		writeJSON(w, 200, f.settings)
+		return
+	case http.MethodPatch, http.MethodPut:
+	default:
+		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		return
+	}
+	next := f.settings
+	if raw, ok := body["upstreams"]; ok {
+		list, _ := raw.([]any)
+		if len(list) == 0 {
+			writeJSON(w, 422, map[string]any{"errors": map[string][]string{"upstreams": {"must be a non-empty list"}}})
+			return
+		}
+		seen := map[string]bool{}
+		next.Upstreams = nil
+		for _, item := range list {
+			s, _ := item.(string)
+			if a, err := netip.ParseAddr(s); err == nil {
+				s = netip.AddrPortFrom(a, 53).String()
+			}
+			ap, err := netip.ParseAddrPort(s)
+			if err != nil || ap.Port() == 0 || seen[ap.String()] {
+				writeJSON(w, 422, map[string]any{"errors": map[string][]string{"upstreams": {"invalid or duplicate upstream"}}})
+				return
+			}
+			seen[ap.String()] = true
+			next.Upstreams = append(next.Upstreams, ap.String())
+		}
+	}
+	if raw, ok := body["cache_ttl"]; ok {
+		ttl, isNum := raw.(float64)
+		if !isNum || ttl < 0 || ttl != float64(int64(ttl)) {
+			writeJSON(w, 422, map[string]any{"errors": map[string][]string{"cache_ttl": {"must be a non-negative integer"}}})
+			return
+		}
+		next.CacheTTL = int64(ttl)
+	}
+	f.settings = next
+	writeJSON(w, 200, f.settings)
 }
 
 // commentValue mimics Ecto: "" (and null) cast to nil.
